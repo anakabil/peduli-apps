@@ -32,7 +32,10 @@ if (process.env.SKIP_MIGRATE === "true") {
 const TRANSIENT = /too many connections|P1001|P1017|ECONNRESET|ETIMEDOUT|Connection terminated|timed out/i;
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 for (let attempt = 1; ; attempt++) {
-  const r = spawnSync("npx", ["prisma", "migrate", "deploy"], { encoding: "utf8", env: { ...process.env, DATABASE_URL: process.env[chosen] }, shell: process.platform === "win32" });
+  // Di image Docker tidak ada npx; pakai CLI Prisma yang dipasang di image (PRISMA_CLI) atau yang lokal
+  const local = [process.env.PRISMA_CLI, "node_modules/prisma/build/index.js"].find((f) => f && fs.existsSync(f));
+  const [cmd, args] = local ? [process.execPath, [local, "migrate", "deploy"]] : ["npx", ["prisma", "migrate", "deploy"]];
+  const r = spawnSync(cmd, args, { encoding: "utf8", env: { ...process.env, DATABASE_URL: process.env[chosen] }, shell: process.platform === "win32" && cmd === "npx" });
   process.stdout.write(r.stdout ?? "");
   process.stderr.write(r.stderr ?? "");
   if (r.status === 0) process.exit(0);

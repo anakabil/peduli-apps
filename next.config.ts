@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Server sendiri (Docker di VPS) memakai keluaran standalone; Vercel tidak terpengaruh karena variabel ini tidak diatur di sana
+  output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
   serverExternalPackages: ["@prisma/client", "google-auth-library"],
   // Foto hadiah dikirim lewat server action (sudah dikompres di peramban, batas ini sebagai pengaman)
   experimental: { serverActions: { bodySizeLimit: "5mb" } },

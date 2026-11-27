@@ -5,12 +5,12 @@ import path from "node:path";
 import sharp from "sharp";
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
-const S = process.env.SHOTS || "/tmp/claude-0/-home-user-peduli-apps/e5dec931-7017-51d3-9f7e-0a1a68121378/scratchpad/shots";
+const S = process.env.SHOTS || fs.mkdtempSync("/tmp/peduli-shots-");
 const tmp = fs.mkdtempSync("/tmp/peduli-e2e-");
 const photo = path.join(tmp, "foto.jpg");
 await sharp({ create: { width: 1600, height: 1200, channels: 3, background: "#2f3e46" } }).jpeg().toFile(photo);
 
-const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium-1194/chrome-linux/chrome" });
+const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
 const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, geolocation: { latitude: -5.9955, longitude: 106.0152 }, permissions: ["geolocation"], acceptDownloads: true });
 const page = await ctx.newPage();
 const errors = [];
