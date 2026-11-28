@@ -1,6 +1,6 @@
 import { decode } from "next-auth/jwt";
 import { NextResponse, type NextRequest } from "next/server";
-import { authSecret } from "@/lib/env";
+import { authSecret, env } from "@/lib/env";
 
 /**
  * Middleware hanya MEMBACA token sesi, tidak pernah menulis cookie. Middleware bawaan Auth.js menulis ulang
@@ -25,6 +25,17 @@ async function hasSession(req: NextRequest, secret: string) {
 }
 
 export default async function middleware(req: NextRequest) {
+  // Setelah aplikasi pindah server: PINDAH_KE berisi alamat baru (mis. https://peduli.nusasafety.co.id).
+  // Semua permintaan ke alamat lama diteruskan permanen ke alamat baru dengan jalur yang sama.
+  const moved = env("PINDAH_KE");
+  if (moved) {
+    try {
+      const target = new URL(moved);
+      if (req.nextUrl.host !== target.host) return NextResponse.redirect(new URL(req.nextUrl.pathname + req.nextUrl.search, target.origin), 308);
+    } catch {
+      // nilai tidak valid: abaikan, aplikasi tetap melayani seperti biasa
+    }
+  }
   const secret = authSecret();
   // Tanpa AUTH_SECRET, biarkan halaman /masuk menampilkan daftar periksa konfigurasi
   if (!secret) return NextResponse.next();
