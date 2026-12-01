@@ -43,7 +43,8 @@ export default async function middleware(req: NextRequest) {
   if (pathname === "/" || PUBLIC.some((p) => pathname.startsWith(p))) return NextResponse.next();
   if (await hasSession(req, secret)) return NextResponse.next();
   const url = new URL("/masuk", req.nextUrl.origin);
-  url.searchParams.set("callbackUrl", req.nextUrl.href);
+  // Jalur relatif: di balik proksi, origin internal kontainer (0.0.0.0:3000) tidak boleh ikut ke URL
+  url.searchParams.set("callbackUrl", req.nextUrl.pathname + req.nextUrl.search);
   return NextResponse.redirect(url);
 }
 
