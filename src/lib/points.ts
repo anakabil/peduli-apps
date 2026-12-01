@@ -98,9 +98,9 @@ export async function awardValidationPoints(tx: Tx, reportId: string, settings: 
   // Klaim atomik: hanya satu proses yang berhasil mengubah pointsAwarded dari 0
   const claim = await tx.report.updateMany({ where: { id: report.id, pointsAwarded: 0 }, data: { pointsAwarded: total } });
   if (claim.count !== 1) return 0;
-  await tx.pointLedger.createMany({ data: positive.map((e) => ({ ...e, userId: report.reporterId, reportId: report.id })) });
+  await tx.pointLedger.createMany({ data: positive.map((e) => ({ ...e, organizationId: report.organizationId, userId: report.reporterId, reportId: report.id })) });
 
-  const streak = await awardStreakBonus(tx, report.reporterId, report.createdAt, settings);
+  const streak = await awardStreakBonus(tx, report.organizationId, report.reporterId, report.createdAt, settings);
   return total + streak;
 }
 
@@ -108,7 +108,7 @@ export async function awardValidationPoints(tx: Tx, reportId: string, settings: 
  * Bonus konsisten: laporan valid pada empat minggu ISO (WIB) berturut-turut yang berakhir
  * di minggu laporan ini dibuat. Paling banyak satu bonus per minggu kalender.
  */
-async function awardStreakBonus(tx: Tx, userId: string, reportCreatedAt: Date, settings: AppSettings) {
+async function awardStreakBonus(tx: Tx, orgId: string, userId: string, reportCreatedAt: Date, settings: AppSettings) {
   if (settings.points.streakBonus <= 0) return 0;
   await lockUser(tx, userId);
   const weekKey = isoWeekKey(reportCreatedAt);
@@ -118,14 +118,14 @@ async function awardStreakBonus(tx: Tx, userId: string, reportCreatedAt: Date, s
   const p = jktParts(reportCreatedAt);
   const since = jktDate(p.y, p.m0, p.d - 35);
   const valid = await tx.report.findMany({
-    where: { reporterId: userId, pointsAwarded: { gt: 0 }, isDuplicate: false, createdAt: { gte: since, lte: reportCreatedAt } },
+    where: { organizationId: orgId, reporterId: userId, pointsAwarded: { gt: 0 }, isDuplicate: false, createdAt: { gte: since, lte: reportCreatedAt } },
     select: { createdAt: true },
   });
   const weeks = new Set(valid.map((r) => isoWeekKey(r.createdAt)));
   for (let i = 0; i < 4; i++) {
     if (!weeks.has(isoWeekKey(new Date(reportCreatedAt.getTime() - i * 7 * 86400000)))) return 0;
   }
-  await tx.pointLedger.create({ data: { userId, type: "BONUS_KONSISTEN", points: settings.points.streakBonus, note: marker } });
+  await tx.pointLedger.create({ data: { organizationId: orgId, userId, type: "BONUS_KONSISTEN", points: settings.points.streakBonus, note: marker } });
   return settings.points.streakBonus;
 }
 
@@ -139,7 +139,7 @@ export async function awardSuggestionBonus(tx: Tx, reportId: string, settings: A
   }
   const claim = await tx.report.updateMany({ where: { id: reportId, suggestionApplied: false }, data: { pointsAwarded: { increment: settings.points.suggestionBonus }, suggestionApplied: true } });
   if (claim.count !== 1) return 0;
-  await tx.pointLedger.create({ data: { userId: report.reporterId, reportId, type: "BONUS_USULAN", points: settings.points.suggestionBonus, note: report.number } });
+  await tx.pointLedger.create({ data: { organizationId: report.organizationId, userId: report.reporterId, reportId, type: "BONUS_USULAN", points: settings.points.suggestionBonus, note: report.number } });
   return settings.points.suggestionBonus;
 }
 
@@ -149,6 +149,6 @@ export async function revokePoints(tx: Tx, reportId: string, reason: string) {
   if (!report || report.pointsAwarded <= 0) return 0;
   const claim = await tx.report.updateMany({ where: { id: reportId, pointsAwarded: report.pointsAwarded }, data: { pointsAwarded: 0 } });
   if (claim.count !== 1) return 0;
-  await tx.pointLedger.create({ data: { userId: report.reporterId, reportId, type: "PEMBATALAN", points: -report.pointsAwarded, note: `${report.number}: ${reason}` } });
+  await tx.pointLedger.create({ data: { organizationId: report.organizationId, userId: report.reporterId, reportId, type: "PEMBATALAN", points: -report.pointsAwarded, note: `${report.number}: ${reason}` } });
   return report.pointsAwarded;
 }

@@ -23,7 +23,7 @@ export default async function PenggunaPage({ searchParams }: { searchParams: Pro
   const L = labels(lang);
   const sp = await searchParams;
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
-  const where = { ...(sp.status ? { status: sp.status } : {}), ...(sp.q ? { OR: [{ name: { contains: sp.q, mode: "insensitive" as const } }, { email: { contains: sp.q, mode: "insensitive" as const } }, { nik: { contains: sp.q, mode: "insensitive" as const } }] } : {}) };
+  const where = { organizationId: me.orgId, ...(sp.status ? { status: sp.status } : {}), ...(sp.q ? { OR: [{ name: { contains: sp.q, mode: "insensitive" as const } }, { email: { contains: sp.q, mode: "insensitive" as const } }, { nik: { contains: sp.q, mode: "insensitive" as const } }] } : {}) };
   const [users, total, allAreas, activeSupervisors, pendingCount] = await Promise.all([
     db.user.findMany({
       where,
@@ -33,12 +33,12 @@ export default async function PenggunaPage({ searchParams }: { searchParams: Pro
       include: { area: { select: { name: true } }, atasan: { select: { id: true, name: true, role: true, status: true } }, _count: { select: { reports: true } } },
     }),
     db.user.count({ where }),
-    db.area.findMany({ select: { id: true, name: true, active: true }, orderBy: { name: "asc" } }),
+    db.area.findMany({ where: { organizationId: me.orgId }, select: { id: true, name: true, active: true }, orderBy: { name: "asc" } }),
     // Calon atasan diambil terpisah dari filter agar pilihan atasan tidak hilang saat daftar difilter
-    db.user.findMany({ where: { status: "ACTIVE", role: { in: ["SUPERINTENDENT", "MANAGER", "DIREKSI"] } }, select: { id: true, name: true, role: true }, orderBy: { name: "asc" } }),
-    db.user.count({ where: { status: "PENDING" } }),
+    db.user.findMany({ where: { organizationId: me.orgId, status: "ACTIVE", role: { in: ["SUPERINTENDENT", "MANAGER", "DIREKSI"] } }, select: { id: true, name: true, role: true }, orderBy: { name: "asc" } }),
+    db.user.count({ where: { organizationId: me.orgId, status: "PENDING" } }),
   ]);
-  const dummyWhere = { email: { endsWith: DEMO_DOMAIN } };
+  const dummyWhere = { organizationId: me.orgId, email: { endsWith: DEMO_DOMAIN } };
   const [dummyCount, dummyReports] = await Promise.all([db.user.count({ where: dummyWhere }), db.report.count({ where: { reporter: dummyWhere } })]);
   const isDummy = (email: string | null) => !!email?.toLowerCase().endsWith(DEMO_DOMAIN);
   const del = (u: (typeof users)[number]) => (u.id === me.id ? null : <DeleteUserButton id={u.id} name={u.name ?? u.email ?? "-"} dummy={isDummy(u.email)} reports={u._count.reports} />);
@@ -115,7 +115,7 @@ export default async function PenggunaPage({ searchParams }: { searchParams: Pro
             </dl>
             <div className="mt-3 flex justify-end gap-2 border-t border-ink-100 pt-3">
               {del(u)}
-              <UserEditor user={{ id: u.id, name: u.name ?? "", role: u.role, status: u.status, nik: u.nik, jabatan: u.jabatan, departemen: u.departemen, areaId: u.areaId, atasanId: u.atasanId }} areas={areasFor(u.areaId)} supervisors={supervisorsFor(u)} />
+              <UserEditor user={{ id: u.id, name: u.name ?? "", role: u.role, status: u.status, nik: u.nik, jabatan: u.jabatan, departemen: u.departemen, areaId: u.areaId, atasanId: u.atasanId, hasPassword: !!u.passwordHash }} areas={areasFor(u.areaId)} supervisors={supervisorsFor(u)} />
             </div>
           </div>
         ))}
@@ -148,7 +148,7 @@ export default async function PenggunaPage({ searchParams }: { searchParams: Pro
                   <td className="text-right font-semibold">{balance.get(u.id) ?? 0}</td>
                   <td>
                     <div className="flex flex-col items-stretch gap-1.5">
-                      <UserEditor user={{ id: u.id, name: u.name ?? "", role: u.role, status: u.status, nik: u.nik, jabatan: u.jabatan, departemen: u.departemen, areaId: u.areaId, atasanId: u.atasanId }} areas={areasFor(u.areaId)} supervisors={supervisorsFor(u)} />
+                      <UserEditor user={{ id: u.id, name: u.name ?? "", role: u.role, status: u.status, nik: u.nik, jabatan: u.jabatan, departemen: u.departemen, areaId: u.areaId, atasanId: u.atasanId, hasPassword: !!u.passwordHash }} areas={areasFor(u.areaId)} supervisors={supervisorsFor(u)} />
                       {del(u)}
                     </div>
                   </td>

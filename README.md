@@ -1,86 +1,80 @@
 # PEDULI Apps
 
-Pelaporan Bahaya dan Upaya Pengendalian untuk PT. Garuda Yamato Steel (GYS). Aplikasi web progresif (PWA) yang dapat dipasang di smartphone maupun digunakan di laptop, dengan alur lapor, verifikasi, keputusan, perbaikan, dan penutupan, lengkap dengan sistem poin, katalog reward, dan dashboard statistik yang dapat diekspor ke PDF, PowerPoint, dan CSV.
+Pelaporan Bahaya dan Upaya Pengendalian, layanan berlangganan (SaaS) Nusa Safety untuk banyak organisasi. Aplikasi web progresif (PWA) yang dapat dipasang di smartphone maupun digunakan di laptop, dengan alur lapor, verifikasi, keputusan, perbaikan, dan penutupan, lengkap dengan sistem poin, katalog reward, konsultasi K3, dan dashboard statistik yang dapat diekspor ke PDF, PowerPoint, dan CSV.
 
 Developed by Nusa Safety (PT. Nusa Rendra Jayatama).
+
+## Model layanan (multi-organisasi)
+
+Pola pendaftaran mengikuti NSCAS (Nusa Safety Culture Assessment System):
+
+| Pihak | Cara masuk | Wewenang |
+| --- | --- | --- |
+| Pengelola sistem (Nusa Safety) | Surel dan kata sandi | Konsol `/operator`: membuat organisasi pelanggan dan Admin pertamanya, mengubah data, logo, status langganan, menghapus organisasi, mengundang pengelola sistem lain, dan membuka organisasi mana pun untuk melihat datanya (tercatat di jejak audit organisasi itu). |
+| Admin organisasi | Surel dan kata sandi | Mengundang pengguna organisasinya sendiri, mengatur area, hadiah, pengaturan alur, dan data uji. |
+| Pengguna organisasi | Surel dan kata sandi | Sesuai peran: Direksi, Manager, Superintendent, Pengawas. |
+| Pengunjung demo | Akun Google | Mendapat organisasi demo pribadi berisi area, akun peran contoh, dan katalog hadiah; dapat berganti peran lewat pita demo. Organisasi demo dihapus otomatis setelah 14 hari. Surel yang terdaftar di organisasi pelanggan tidak dapat masuk lewat Google. |
+
+Akun dibuat lewat undangan surel: tautan sekali pakai berlaku 72 jam untuk membuat kata sandi (minimal 10 karakter, huruf dan angka). Lupa kata sandi mengirim tautan berlaku 60 menit. Hanya hash token yang disimpan; pengelola tidak pernah melihat kata sandi. Lima kali salah kata sandi dalam 15 menit mengunci sementara akun itu. Bila server surel belum diatur, tautan undangan ditampilkan kepada pengelola untuk disampaikan sendiri.
+
+Isolasi data: setiap tabel data memiliki `organizationId`, dan setiap kueri dibatasi organisasi aktif dari `requireUser().orgId` (`src/lib/session.ts`). Data organisasi lain diperlakukan tidak ada (404). Nomor laporan `PDL-YYYYMM-NNNN`, kode area, dan NIK unik per organisasi. Uji `tests/tenant.mjs` memeriksa batas ini.
 
 ## Ringkasan fitur
 
 | Modul | Keterangan |
 | --- | --- |
-| Masuk | Akun Google (OAuth) dan Google One Tap yang otomatis menawarkan akun Google di smartphone. Akun baru berstatus menunggu persetujuan admin. Email pada `ADMIN_EMAILS` otomatis menjadi Admin. |
 | PWA | Tawaran pasang ke layar utama saat pertama membuka di smartphone, ikon aplikasi, mode luring (laporan disimpan di perangkat dan dikirim otomatis saat sinyal kembali). |
-| Lapor bahaya | Foto langsung dari kamera (dikompresi di perangkat), koordinat GPS dan akurasinya, cap waktu server, kategori, risiko awal, uraian, usulan perbaikan. Area kerja ditentukan otomatis dari koordinat; lokasi di luar radius ditandai untuk ditinjau. Nomor laporan unik `PDL-YYYYMM-NNNN`. |
+| Lapor bahaya | Foto langsung dari kamera (dikompresi di perangkat), koordinat GPS dan akurasinya, cap waktu server, kategori, risiko awal, uraian, usulan perbaikan. Lokasi di luar radius area ditandai untuk ditinjau. |
 | Jalur A | Laporan Pengawas diverifikasi Superintendent (valid, revisi, tolak), lalu diputuskan Manager. |
 | Jalur B | Laporan Superintendent, Manager, dan Direksi langsung ke Manager. Laporan Manager ditinjau Manager lain. |
 | Keputusan Manager | Setujui atau tolak, penanggung jawab, sumber daya (tenaga, biaya, material), target selesai, hierarki pengendalian (ISO 45001:2018 klausul 8.1.2). |
 | Perbaikan dan penutupan | Pembaruan progres dengan foto bukti, pengajuan penutupan, verifikasi hasil, ketepatan waktu tercatat. |
-| Poin dan reward | Poin diberikan setelah laporan terverifikasi (valid 2, nyaris celaka 3, bonus risiko tinggi 3, bonus usulan diterapkan 3, bonus konsisten empat minggu 5, laporan ganda 0). Level Perunggu, Perak, Emas. Katalog hadiah dan penukaran diproses admin. |
-| Statistik | KPI (laporan masuk, partisipasi, waktu penutupan, penutupan tepat waktu, risiko tinggi terbuka), tren 12 bulan, sebaran risiko, peta panas area dan kategori, umur tindak lanjut, penutupan per area, pelapor teratas, kamus indikator. Filter bulan, tahun, rentang, dan area. Ekspor PDF, PPTX (grafik asli yang dapat diedit), CSV, dan cetak. |
-| Administrasi | Pengguna dan peran, area kerja (koordinat dan radius), katalog reward, penukaran poin, pengaturan alur (batas waktu, eskalasi, pengingat, nilai poin), jejak audit, audit acak laporan. |
-| Pengingat otomatis | Endpoint `/api/cron/pengingat` untuk laporan yang melewati batas waktu (dijadwalkan harian, lihat `vercel.json`). |
-
-Peran: Admin, Direksi, Manager, Superintendent, Pengawas. Menu tampil otomatis sesuai peran.
+| Poin dan reward | Poin diberikan setelah laporan terverifikasi. Level Perunggu, Perak, Emas. Katalog hadiah dan penukaran diproses admin. |
+| Statistik | KPI, tren 12 bulan, sebaran risiko, peta panas area dan kategori, umur tindak lanjut, pelapor teratas. Ekspor PDF, PPTX, CSV dengan nama dan logo organisasi. |
+| Administrasi | Pengguna (undangan surel), area kerja, katalog reward, penukaran poin, pengaturan alur per organisasi, jejak audit, audit acak laporan. |
+| Pengingat otomatis | `/api/cron/pengingat` harian: pengingat batas waktu per organisasi dan penghapusan organisasi demo kedaluwarsa. |
 
 ## Teknologi
 
-Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4, Prisma 6 dengan PostgreSQL (Prisma Postgres di Vercel), Auth.js 5 (Google), Chart.js, jsPDF, pptxgenjs, Playwright untuk uji ujung ke ujung.
+Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4, Prisma 6 dengan PostgreSQL, Auth.js 5 (surel dan kata sandi dengan hash scrypt, Google untuk demo), Nodemailer (SMTP), Chart.js, jsPDF, pptxgenjs, Playwright untuk uji ujung ke ujung.
 
 ## Menjalankan secara lokal
 
-Memerlukan PostgreSQL (lokal atau layanan apa pun yang memberi URL `postgresql://`).
+Memerlukan PostgreSQL.
 
 ```bash
 npm install
-cp .env.example .env         # isi DATABASE_URL, AUTH_SECRET, ADMIN_EMAILS, kredensial Google
-npm run db:deploy            # menerapkan migrasi (prisma migrate deploy)
-npm run db:seed              # data contoh: akun demo, area, katalog reward, laporan
+cp .env.example .env         # isi DATABASE_URL dan AUTH_SECRET
+npm run db:deploy            # migrasi; membuat organisasi operator Nusa Safety (org_operator)
+npm run db:seed              # organisasi contoh "PT Contoh Industri" dengan akun peran dan laporan contoh
 npm run dev                  # http://localhost:3000
 ```
 
-Dengan `DEMO_MODE="true"` halaman masuk menyediakan tombol masuk cepat sebagai akun contoh (Admin, Direksi, Manager, Superintendent, Pengawas) tanpa Google. Matikan di produksi.
+Seed membuat akun `admin@demo.peduli.local`, `direksi@`, `manager@`, `superintendent@`, `pengawas@` (domain `demo.peduli.local`) dan pengelola sistem `pengelola@nusasafety.local`, semuanya dengan kata sandi `PeduliUji2026` (ubah lewat `SEED_PASSWORD`). Seed menolak berjalan di produksi.
 
-## Mengaktifkan masuk dengan Google
+## Produksi (VPS Hostinger Jakarta dengan Coolify)
 
-1. Buka Google Cloud Console, buat OAuth client ID jenis Web application.
-2. Authorized JavaScript origins: `https://DOMAIN` (dan `http://localhost:3000` untuk pengembangan).
-3. Authorized redirect URIs: `https://DOMAIN/api/auth/callback/google`.
-4. Isi `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, dan `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (nilai yang sama dengan client ID).
-5. Isi `ADMIN_EMAILS` dengan email Google admin program. Opsional, batasi domain dengan `ALLOWED_EMAIL_DOMAINS`.
-
-Google One Tap menggunakan client ID yang sama. Di smartphone, One Tap otomatis menampilkan akun Google yang ada di perangkat dan masuk setelah ID token diverifikasi di server.
-
-## Produksi di Vercel dengan Prisma Postgres
-
-Panduan langkah demi langkah untuk penerapan manual ada di [docs/DEPLOY-VERCEL.md](docs/DEPLOY-VERCEL.md).
-
-1. Impor repository ke Vercel sebagai proyek Next.js (preset bawaan sudah benar, perintah build `npm run build`).
-2. Di tab Storage, pasang integrasi Prisma Postgres dan hubungkan ke proyek. Integrasi menyuntikkan `DATABASE_URL` (kode juga mengenali `PRISMA_DATABASE_URL`, `POSTGRES_URL`, dan `POSTGRES_PRISMA_URL`). Migrasi dijalankan otomatis saat build oleh `scripts/migrate.mjs`, yang memilih URL koneksi langsung bila tersedia (`DIRECT_URL`, `POSTGRES_URL_NON_POOLING`).
-3. Tambahkan variabel lingkungan berikut di Settings, Environment Variables, lalu deploy ulang:
+Aplikasi dibangun dari `Dockerfile` (keluaran standalone Next.js). Saat kontainer mulai, `scripts/migrate.mjs` menjalankan migrasi lalu server berjalan di port 3000 dengan pemeriksaan kesehatan `/api/health`. Basis data PostgreSQL 17 privat di server yang sama dengan cadangan harian.
 
 | Variabel | Wajib | Keterangan |
 | --- | --- | --- |
-| `AUTH_SECRET` | ya | `openssl rand -base64 32` |
-| `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | ya (kecuali demo) | Google OAuth, redirect URI `https://DOMAIN/api/auth/callback/google` |
-| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | disarankan | sama dengan `AUTH_GOOGLE_ID`, untuk One Tap di smartphone |
-| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | opsional | kunci Maps JavaScript API untuk peta titik area kerja; tanpa kunci dipakai peta terbuka (OpenStreetMap dan citra satelit Esri). Batasi kunci ke domain aplikasi (HTTP referrer). |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | opsional | kunci Web Push untuk notifikasi ponsel. Tanpa keduanya, kunci dibuat otomatis sekali dan disimpan di basis data. |
-| `ADMIN_EMAILS` | ya | email Google yang otomatis menjadi Admin |
-| `ALLOWED_EMAIL_DOMAINS` | opsional | misal `gys.co.id` |
-| `DEMO_MODE` | opsional | `true` hanya saat uji coba, lalu `false` |
-| `CRON_SECRET` | ya | rahasia acak; Vercel Cron mengirimnya otomatis pada jadwal di `vercel.json` |
-| `SKIP_MIGRATE` | opsional | `true` bila migrasi ingin dijalankan manual |
+| `DATABASE_URL` | ya | URL PostgreSQL internal, misal dengan `?connection_limit=10` |
+| `AUTH_SECRET` | ya | string acak minimal 32 karakter |
+| `AUTH_URL` | ya | alamat aplikasi, dipakai pada tautan surel, misal `https://peduli.nusasafety.co.id` |
+| `AUTH_TRUST_HOST` | ya | `true` di belakang proksi Coolify |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | disarankan | server surel (Hostinger Mail: `smtp.hostinger.com`, port 465). Tanpa ini undangan tidak terkirim dan Lupa kata sandi tidak berfungsi. |
+| `MAIL_FROM` | opsional | pengirim, misal `PEDULI Apps <admin@nusasafety.co.id>` |
+| `DEMO_MODE` | opsional | `true` untuk membuka demo lewat Google |
+| `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | untuk demo | Google OAuth, redirect URI `https://DOMAIN/api/auth/callback/google` |
+| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | opsional | One Tap untuk demo di smartphone (dibaca saat build) |
+| `CRON_SECRET` | ya | rahasia pemanggilan `/api/cron/pengingat` (tugas terjadwal Coolify pukul 08.00 WIB) |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | opsional | kunci Web Push; tanpa keduanya dibuat otomatis dan disimpan di basis data |
 
-Bila variabel wajib belum lengkap, halaman masuk menampilkan daftar periksa konfigurasi beserta panel diagnosis (lingkungan, commit, dan nama variabel yang terbaca, tanpa nilainya), bukan galat 500. Nilai sebaiknya diisi tanpa tanda kutip; bila tanda kutip ikut tersalin, aplikasi membersihkannya otomatis. Variabel baru hanya terbaca setelah Redeploy.
-
-4. Data awal produksi (pengaturan alur, lima area contoh, katalog reward) tanpa akun demo:
+Pengelola sistem pertama dibuat dari dalam kontainer; skrip mencetak tautan sekali pakai untuk membuat kata sandi:
 
 ```bash
-vercel env pull .env.production.local
-SEED_DEMO=false DATABASE_URL="<nilai DATABASE_URL produksi>" npm run db:seed
+node scripts/create-admin.mjs reza@nusasafety.co.id "Nama Lengkap"
 ```
-
-Area dan katalog dapat diubah kapan saja lewat menu Admin, sehingga langkah ini opsional. Admin pertama cukup masuk dengan email yang tercantum di `ADMIN_EMAILS`.
 
 Foto disimpan di basis data (dikompresi di perangkat, maksimal 2 MB per foto, hanya JPEG, PNG, WebP). Untuk skala penuh, foto dapat dipindahkan ke penyimpanan objek tanpa mengubah alur.
 
@@ -98,14 +92,15 @@ Uji otomatis dengan layanan push tiruan: jalankan server dengan `NODE_TLS_REJECT
 
 ## Pembersihan data uji coba
 
-Sebelum uji coba lapangan, Admin membuka Pengaturan alur, Data uji coba (`/admin/data-uji`), dengan akun Google admin (bukan akun demo). Halaman ini menampilkan jumlah data yang akan dihapus dan meminta konfirmasi. Matikan `DEMO_MODE` agar akun dan area contoh tidak dibuat ulang.
+Sebelum uji coba lapangan, Admin organisasi membuka Pengaturan alur, Data uji coba (`/admin/data-uji`). Halaman ini menampilkan jumlah data uji organisasi itu yang akan dihapus dan meminta konfirmasi; data organisasi lain tidak tersentuh.
 
 ## Uji ujung ke ujung
 
-Dengan server berjalan di `http://localhost:3000` dan `DEMO_MODE="true"`:
+Setelah `npm run db:seed`, dengan server berjalan di `http://localhost:3000` tanpa SMTP:
 
 ```bash
-npm run test:e2e
+npm run test:e2e            # alur kerja lengkap (47 pemeriksaan)
+node tests/tenant.mjs       # isolasi organisasi, undangan, kata sandi, nonaktif dan hapus organisasi (27 pemeriksaan)
 ```
 
 Skenario: Pengawas melapor dengan foto dan GPS, Superintendent memverifikasi, Manager memutuskan, perbaikan dan penutupan, poin dan penukaran, pemrosesan admin, ekspor PDF, PPTX, CSV, endpoint pengingat dengan rahasia, lima pengiriman bersamaan memperoleh nomor unik, pengiriman ulang antrean luring tidak menggandakan laporan, dan berkas non-gambar ditolak.

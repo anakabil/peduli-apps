@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { makeThumb } from "@/lib/image";
 import { z } from "zod";
-import { auth } from "@/auth";
+import { getCurrentUser, blockReason } from "@/lib/session";
 import { db } from "@/lib/db";
 import { createReport, WorkflowError } from "@/lib/workflow";
 import { CATEGORIES, RISKS, HAZARD_TYPES } from "@/lib/constants";
@@ -36,10 +36,9 @@ const ALLOWED = ["image/jpeg", "image/png", "image/webp"];
 
 export async function POST(req: Request) {
   const { tr } = await getTr();
-  const session = await auth();
-  if (!session?.user?.id) return NextResponse.json({ error: tr("Belum masuk.", "Not signed in.") }, { status: 401 });
-  const user = await db.user.findUnique({ where: { id: session.user.id } });
-  if (!user || user.status !== "ACTIVE") return NextResponse.json({ error: tr("Akun belum aktif.", "Account is not active yet.") }, { status: 403 });
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: tr("Belum masuk.", "Not signed in.") }, { status: 401 });
+  if (blockReason(user) || user.org.isOperator) return NextResponse.json({ error: tr("Akun belum aktif.", "Account is not active yet.") }, { status: 403 });
 
   const form = await req.formData();
   const raw: Record<string, unknown> = {};
@@ -67,6 +66,7 @@ export async function POST(req: Request) {
 
   try {
     const { report, duplicate } = await createReport({
+      organizationId: user.orgId,
       reporterId: user.id,
       category: parsed.data.category,
       riskLevel: parsed.data.riskLevel,

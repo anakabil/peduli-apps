@@ -17,14 +17,14 @@ export default async function AkuntabilitasPage() {
   const user = await requireUser(["ADMIN", "MANAGER"]);
   const { tr } = await getTr();
   const [settings, areas, users, openByArea] = await Promise.all([
-    getSettings(),
-    db.area.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, code: true, name: true, manager: { select: { id: true, name: true, status: true } } } }),
+    getSettings(user.orgId),
+    db.area.findMany({ where: { organizationId: user.orgId, active: true }, orderBy: { name: "asc" }, select: { id: true, code: true, name: true, manager: { select: { id: true, name: true, status: true } } } }),
     db.user.findMany({
-      where: { status: { in: ["ACTIVE", "PENDING"] } },
+      where: { organizationId: user.orgId, status: { in: ["ACTIVE", "PENDING"] } },
       select: { id: true, name: true, email: true, role: true, status: true, areaId: true, atasan: { select: { id: true, name: true, role: true, status: true } } },
       orderBy: { name: "asc" },
     }),
-    db.report.groupBy({ by: ["areaId", "status"], where: { status: { in: OPEN } }, _count: { _all: true } }),
+    db.report.groupBy({ by: ["areaId", "status"], where: { organizationId: user.orgId, status: { in: OPEN } }, _count: { _all: true } }),
   ]);
 
   const active = users.filter((u) => u.status === "ACTIVE");

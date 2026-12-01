@@ -27,8 +27,11 @@ export async function notify(type: NotifType, userIds: Array<string | null | und
   return ids.length;
 }
 
-export async function audit(actorId: string | null, action: string, entity?: string, entityId?: string, detail?: unknown) {
+/** Pelaku dan organisasi jejak audit; orgId null hanya untuk tindakan tingkat sistem (konsol pengelola sistem) */
+export type AuditBy = { orgId: string | null; actorId: string | null };
+
+export async function audit(by: AuditBy, action: string, entity?: string, entityId?: string, detail?: unknown) {
   await db.auditLog.create({
-    data: { actorId, action, entity, entityId, detail: detail === undefined ? null : JSON.stringify(detail) },
+    data: { organizationId: by.orgId, actorId: by.actorId, action, entity, entityId, detail: detail === undefined ? null : JSON.stringify(detail) },
   });
 }

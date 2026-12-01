@@ -82,12 +82,14 @@ export async function deliver(subs: Sub[], payload: PushPayload) {
 /** Notifikasi ponsel sesuai pengaturan program, pilihan masing-masing pengguna, dan bahasanya */
 export async function sendPush(type: NotifType, userIds: string[], payload: { title: Bi; body?: Bi | null; url?: string | null }) {
   if (!userIds.length) return;
-  const settings = await getSettings();
-  if (!settings.push[type]) return;
-  const subs = await db.pushSubscription.findMany({
+  const all = await db.pushSubscription.findMany({
     where: { userId: { in: userIds }, user: { status: "ACTIVE", NOT: { pushMuted: { has: type } } } },
-    select: { id: true, endpoint: true, p256dh: true, auth: true, user: { select: { lang: true } } },
+    select: { id: true, endpoint: true, p256dh: true, auth: true, user: { select: { lang: true, organizationId: true } } },
   });
+  // Pengaturan notifikasi ponsel berlaku per organisasi penerima
+  const allowed = new Map<string, boolean>();
+  for (const orgId of new Set(all.map((s) => s.user.organizationId))) allowed.set(orgId, (await getSettings(orgId)).push[type]);
+  const subs = all.filter((s) => allowed.get(s.user.organizationId));
   for (const lang of ["id", "en"] as const) {
     const group = subs.filter((s) => (s.user.lang === "en" ? "en" : "id") === lang);
     if (group.length) await deliver(group, { title: pick(payload.title, lang)!, body: pick(payload.body, lang), url: payload.url, type });

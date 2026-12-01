@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { ArrowLeft, Building2, Code2, ShieldCheck, Scale, Eye, Target, Briefcase, MapPin, Globe, Mail, MessageCircle, AtSign, Network } from "lucide-react";
+import { PeduliLogo, OrgLogo } from "@/components/brand";
 import { getCurrentUser } from "@/lib/session";
-import { PeduliLogo, GysLogo } from "@/components/brand";
-import { APP_NAME, APP_TAGLINE, APP_VERSION, COMPANY_NAME, DEVELOPER } from "@/lib/constants";
+import { APP_NAME, APP_TAGLINE, APP_VERSION, DEVELOPER } from "@/lib/constants";
 import { LangSwitch } from "@/components/i18n/lang-switch";
 import { getTr } from "@/lib/i18n-server";
 
@@ -130,13 +130,17 @@ export default async function AboutPage() {
           <div className="flex items-center gap-2 text-xs font-semibold tracking-wide text-brand-700">
             <Building2 size={15} /> {tr("PENGGUNA", "USED BY")}
           </div>
-          <div className="mt-3 flex items-center gap-3">
-            <GysLogo size={40} className="rounded" />
-            <div>
-              <div className="font-bold text-ink-900">{COMPANY_NAME}</div>
-              <div className="text-sm text-ink-600">{tr("Program PEDULI dikelola oleh tim HSE sebagai Admin aplikasi.", "The PEDULI program is managed by the HSE team as the application Admin.")}</div>
+          {user && !user.org.isOperator ? (
+            <div className="mt-3 flex items-center gap-3">
+              <OrgLogo org={user.org} size={40} className="rounded" />
+              <div>
+                <div className="font-bold text-ink-900">{user.org.name}</div>
+                <div className="text-sm text-ink-600">{tr("Program PEDULI di organisasi ini dikelola oleh Admin organisasi, biasanya tim HSE.", "The PEDULI program in this organisation is managed by its Admin, usually the HSE team.")}</div>
+              </div>
             </div>
-          </div>
+          ) : (
+            <p className="mt-3 text-sm text-ink-600">{tr("PEDULI tersedia sebagai layanan berlangganan untuk perusahaan dan organisasi. Setiap organisasi memiliki data, akun, dan pengaturan sendiri yang terpisah dari organisasi lain.", "PEDULI is available as a subscription service for companies and organisations. Each organisation has its own data, accounts, and settings, kept separate from other organisations.")}</p>
+          )}
         </section>
 
         <section className="card p-5 md:p-6">
@@ -157,7 +161,7 @@ export default async function AboutPage() {
         </section>
 
         <p className="pt-2 text-center text-xs leading-relaxed text-ink-500">
-          &copy; {year} {DEVELOPER.company}. {tr(`Dikembangkan untuk ${COMPANY_NAME}.`, `Developed for ${COMPANY_NAME}.`)}
+          &copy; {year} {DEVELOPER.company}. {tr("Seluruh hak dilindungi.", "All rights reserved.")}
         </p>
       </div>
     </main>

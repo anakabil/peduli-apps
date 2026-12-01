@@ -155,12 +155,12 @@ function Detail({ raw, lang }: { raw: string | null; lang: Lang }) {
 const actionLabel = (a: string, lang: Lang) => (lang === "en" && ACTION_LABEL_EN[a]) || sentence(a.replace(/_/g, " ").toLowerCase());
 
 export default async function AuditPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string }> }) {
-  await requireUser(["ADMIN"]);
+  const user = await requireUser(["ADMIN"]);
   const { lang, tr } = await getTr();
   const L = labels(lang);
   const sp = await searchParams;
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
-  const where = sp.q ? { OR: [{ action: { contains: sp.q, mode: "insensitive" as const } }, { actor: { name: { contains: sp.q, mode: "insensitive" as const } } }, { entityId: { contains: sp.q, mode: "insensitive" as const } }] } : {};
+  const where = sp.q ? { organizationId: user.orgId, OR: [{ action: { contains: sp.q, mode: "insensitive" as const } }, { actor: { name: { contains: sp.q, mode: "insensitive" as const } } }, { entityId: { contains: sp.q, mode: "insensitive" as const } }] } : { organizationId: user.orgId };
   const [logs, total] = await Promise.all([
     db.auditLog.findMany({ where, orderBy: { createdAt: "desc" }, skip: (page - 1) * PAGE, take: PAGE, include: { actor: { select: { name: true, role: true } } } }),
     db.auditLog.count({ where }),

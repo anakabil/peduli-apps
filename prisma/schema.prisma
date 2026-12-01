@@ -1,5 +1,6 @@
 // PEDULI Apps - skema data
-// Pelaporan Bahaya dan Upaya Pengendalian - PT. Garuda Yamato Steel
+// Pelaporan Bahaya dan Upaya Pengendalian, layanan SaaS Nusa Safety untuk banyak organisasi.
+// Setiap data milik satu organisasi (organizationId); kueri aplikasi wajib dibatasi organisasi aktif (src/lib/session.ts).
 
 generator client {
   provider = "prisma-client-js"
@@ -11,6 +12,39 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ---------- Organisasi (tenant) ----------
+
+/// Organisasi pengguna layanan. Organisasi operator (Nusa Safety) berisi pengelola sistem; organisasi demo dibuat
+/// otomatis saat seseorang mencoba aplikasi dengan akun Google dan dihapus setelah masa berlakunya habis.
+model Organization {
+  id            String    @id @default(cuid())
+  name          String
+  legalName     String?
+  sector        String?
+  address       String?
+  contactEmail  String?
+  logoMime      String?
+  logoData      Bytes?
+  logoUpdatedAt DateTime?
+  active        Boolean   @default(true)
+  isOperator    Boolean   @default(false)
+  isDemo        Boolean   @default(false)
+  demoExpiresAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  users         User[]
+  areas         Area[]
+  reports       Report[]
+  rewards       Reward[]
+  redemptions   Redemption[]
+  pointLedger   PointLedger[]
+  consultations Consultation[]
+  auditLogs     AuditLog[]
+
+  @@index([isDemo, demoExpiresAt])
+}
+
 // ---------- Autentikasi (Auth.js) ----------
 
 model User {
@@ -20,10 +54,17 @@ model User {
   emailVerified DateTime?
   image         String?
 
-  // Profil organisasi
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  isSuperAdmin   Boolean      @default(false) // pengelola sistem Nusa Safety; hanya di organisasi operator
+  passwordHash   String? // scrypt; kosong bila akun belum membuat kata sandi atau akun demo Google
+  invitedAt      DateTime?
+  passwordSetAt  DateTime?
+
+  // Profil dalam organisasi
   role       String  @default("PENGAWAS") // ADMIN | DIREKSI | MANAGER | SUPERINTENDENT | PENGAWAS
   status     String  @default("PENDING") // PENDING | ACTIVE | INACTIVE
-  nik        String? @unique
+  nik        String?
   jabatan    String?
   departemen String?
   phone      String?
@@ -59,6 +100,25 @@ model User {
   consultations      Consultation[]     @relation("Asker")
   consultScreened    Consultation[]     @relation("ConsultScreener")
   consultAssigned    Consultation[]     @relation("ConsultAssignee")
+  accountTokens      AccountToken[]
+
+  @@unique([organizationId, nik])
+  @@index([organizationId, role])
+}
+
+/// Tautan surel sekali pakai: undangan akun (INVITE), atur ulang dari pengelola (RESET), lupa kata sandi (FORGOT).
+/// Hanya hash SHA-256 token yang disimpan.
+model AccountToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String // INVITE | RESET | FORGOT
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, kind])
 }
 
 model Account {
@@ -98,26 +158,32 @@ model VerificationToken {
 // ---------- Master ----------
 
 model Area {
-  id        String   @id @default(cuid())
-  code      String   @unique
-  name      String
-  lat       Float?
-  lng       Float?
-  radiusM   Int      @default(300)
-  managerId String?
-  manager   User?    @relation("AreaManager", fields: [managerId], references: [id])
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now())
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  code           String
+  name           String
+  lat            Float?
+  lng            Float?
+  radiusM        Int          @default(300)
+  managerId      String?
+  manager        User?        @relation("AreaManager", fields: [managerId], references: [id])
+  active         Boolean      @default(true)
+  createdAt      DateTime     @default(now())
 
   users   User[]   @relation("UserArea")
   reports Report[]
+
+  @@unique([organizationId, code])
 }
 
 // ---------- Laporan ----------
 
 model Report {
-  id     String @id @default(cuid())
-  number String @unique // PDL-202610-0001
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  number         String // PDL-202610-0001, unik per organisasi
 
   reporterId String
   reporter   User   @relation("Reporter", fields: [reporterId], references: [id])
@@ -209,6 +275,9 @@ model Report {
   events ReportEvent[]
   ledger PointLedger[]
 
+  @@unique([organizationId, number])
+  @@index([organizationId, status])
+  @@index([organizationId, createdAt])
   @@index([status])
   @@index([reporterId])
   @@index([areaId])
@@ -250,33 +319,40 @@ model ReportEvent {
 // ---------- Poin dan reward ----------
 
 model PointLedger {
-  id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  reportId  String?
-  report    Report?  @relation(fields: [reportId], references: [id])
-  type      String // LAPORAN_VALID | NYARIS_CELAKA | BONUS_RISIKO | BONUS_USULAN | BONUS_KONSISTEN | PENUKARAN | PENYESUAIAN | PEMBATALAN
-  points    Int
-  note      String?
-  createdAt DateTime @default(now())
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reportId       String?
+  report         Report?      @relation(fields: [reportId], references: [id])
+  type           String // LAPORAN_VALID | NYARIS_CELAKA | BONUS_RISIKO | BONUS_USULAN | BONUS_KONSISTEN | PENUKARAN | PENYESUAIAN | PEMBATALAN
+  points         Int
+  note           String?
+  createdAt      DateTime     @default(now())
 
   @@index([userId])
   @@index([userId, type])
+  @@index([organizationId])
 }
 
 model Reward {
-  id          String       @id @default(cuid())
-  name        String
-  description String?
-  pointsCost  Int
-  stock       Int          @default(0)
-  tier        String       @default("AWAL") // AWAL | MENENGAH | LANJUT
-  icon        String? // kunci ikon 3D (lihat src/lib/reward-icons.ts); data lama berupa nama ikon lucide
-  active      Boolean      @default(true)
-  createdAt   DateTime     @default(now())
-  imageAt     DateTime? // waktu foto terakhir diunggah; null bila memakai ikon
-  image       RewardImage?
-  redemptions Redemption[]
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  name           String
+  description    String?
+  pointsCost     Int
+  stock          Int          @default(0)
+  tier           String       @default("AWAL") // AWAL | MENENGAH | LANJUT
+  icon           String? // kunci ikon 3D (lihat src/lib/reward-icons.ts); data lama berupa nama ikon lucide
+  active         Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  imageAt        DateTime? // waktu foto terakhir diunggah; null bila memakai ikon
+  image          RewardImage?
+  redemptions    Redemption[]
+
+  @@index([organizationId])
 }
 
 /// Foto hadiah dipisah agar kueri katalog tidak memuat data gambar
@@ -289,22 +365,27 @@ model RewardImage {
 }
 
 model Redemption {
-  id            String    @id @default(cuid())
-  userId        String
-  user          User      @relation("Redeemer", fields: [userId], references: [id])
-  rewardId      String
-  reward        Reward    @relation(fields: [rewardId], references: [id])
-  pointsCost    Int
-  status        String    @default("DIAJUKAN") // DIAJUKAN | DIPROSES | SELESAI | DITOLAK
-  note          String?
-  processedById String?
-  processedBy   User?     @relation("Processor", fields: [processedById], references: [id])
-  processedAt   DateTime?
-  createdAt     DateTime  @default(now())
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  userId         String
+  user           User         @relation("Redeemer", fields: [userId], references: [id])
+  rewardId       String
+  reward         Reward       @relation(fields: [rewardId], references: [id])
+  pointsCost     Int
+  status         String       @default("DIAJUKAN") // DIAJUKAN | DIPROSES | SELESAI | DITOLAK
+  note           String?
+  processedById  String?
+  processedBy    User?        @relation("Processor", fields: [processedById], references: [id])
+  processedAt    DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, status])
 }
 
 // ---------- Pengaturan, audit, notifikasi ----------
 
+/// Kunci global (mis. "vapid") atau per organisasi ("alur:<organizationId>")
 model Setting {
   key       String   @id
   value     String   @db.Text // JSON
@@ -312,24 +393,27 @@ model Setting {
   updatedBy String?
 }
 
-/// Pencacah atomik untuk nomor laporan per bulan (kunci: report:YYYYMM)
+/// Pencacah atomik untuk nomor laporan per organisasi per bulan (kunci: report:<organizationId>:YYYYMM)
 model Counter {
   key   String @id
   value Int    @default(0)
 }
 
 model AuditLog {
-  id        String   @id @default(cuid())
-  actorId   String?
-  actor     User?    @relation(fields: [actorId], references: [id])
-  action    String
-  entity    String?
-  entityId  String?
-  detail    String?  @db.Text // JSON
-  ip        String?
-  createdAt DateTime @default(now())
+  id             String        @id @default(cuid())
+  organizationId String? // kosong untuk tindakan tingkat sistem
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+  actorId        String?
+  actor          User?         @relation(fields: [actorId], references: [id])
+  action         String
+  entity         String?
+  entityId       String?
+  detail         String?       @db.Text // JSON
+  ip             String?
+  createdAt      DateTime      @default(now())
 
   @@index([createdAt])
+  @@index([organizationId, createdAt])
 }
 
 model Notification {
@@ -366,27 +450,30 @@ model PushSubscription {
 
 /// Layanan konsultasi K3: pertanyaan pekerja, disaring tim HSE, dijawab pengurus
 model Consultation {
-  id           String    @id @default(cuid())
-  askerId      String
-  asker        User      @relation("Asker", fields: [askerId], references: [id])
-  topic        String // CONSULT_TOPICS
-  question     String    @db.Text
-  anonymous    Boolean   @default(false) // nama pemohon tidak ditampilkan kepada pengurus
-  status       String    @default("DIAJUKAN") // DIAJUKAN | DITERUSKAN | DIJAWAB | DITOLAK
-  screenerId   String?
-  screener     User?     @relation("ConsultScreener", fields: [screenerId], references: [id], onDelete: SetNull)
-  screenedAt   DateTime?
-  screenNote   String?   @db.Text // catatan tim HSE untuk pengurus
-  rejectReason String? // CONSULT_REJECT_REASONS
-  rejectNote   String?   @db.Text
-  assigneeId   String?
-  assignee     User?     @relation("ConsultAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-  answer       String?   @db.Text
-  answeredAt   DateTime?
-  published    Boolean   @default(false) // tampil di Tanya jawab terbuka tanpa nama pemohon
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  askerId        String
+  asker          User         @relation("Asker", fields: [askerId], references: [id])
+  topic          String // CONSULT_TOPICS
+  question       String       @db.Text
+  anonymous      Boolean      @default(false) // nama pemohon tidak ditampilkan kepada pengurus
+  status         String       @default("DIAJUKAN") // DIAJUKAN | DITERUSKAN | DIJAWAB | DITOLAK
+  screenerId     String?
+  screener       User?        @relation("ConsultScreener", fields: [screenerId], references: [id], onDelete: SetNull)
+  screenedAt     DateTime?
+  screenNote     String?      @db.Text // catatan tim HSE untuk pengurus
+  rejectReason   String? // CONSULT_REJECT_REASONS
+  rejectNote     String?      @db.Text
+  assigneeId     String?
+  assignee       User?        @relation("ConsultAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  answer         String?      @db.Text
+  answeredAt     DateTime?
+  published      Boolean      @default(false) // tampil di Tanya jawab terbuka tanpa nama pemohon
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
 
+  @@index([organizationId, status, createdAt])
   @@index([status, createdAt])
   @@index([askerId])
   @@index([assigneeId, status])

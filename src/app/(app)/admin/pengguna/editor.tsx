@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Pencil, X } from "lucide-react";
-import { updateUserAction, createUserAction, adjustPointsAction } from "../actions";
+import { updateUserAction, createUserAction, adjustPointsAction, sendLinkAction } from "../actions";
 import { useFormAction, Msg } from "../feedback";
 import { ROLES, USER_STATUS, labels, type Role } from "@/lib/constants";
 import { Field } from "@/components/ui";
@@ -48,11 +48,12 @@ function Fields({ u, areas, supervisors }: { u?: { name: string; role: string; s
   );
 }
 
-export function UserEditor({ user, areas, supervisors }: { user: { id: string; name: string; role: string; status: string; nik: string | null; jabatan: string | null; departemen: string | null; areaId: string | null; atasanId: string | null }; areas: Area[]; supervisors: Sup[] }) {
+export function UserEditor({ user, areas, supervisors }: { user: { id: string; name: string; role: string; status: string; nik: string | null; jabatan: string | null; departemen: string | null; areaId: string | null; atasanId: string | null; hasPassword: boolean }; areas: Area[]; supervisors: Sup[] }) {
   const tr = useTr();
   const [open, setOpen] = useState(false);
   const { pending, res, action } = useFormAction((fd) => updateUserAction(user.id, fd));
   const adj = useFormAction(async (fd) => adjustPointsAction(user.id, Number(fd.get("points")), String(fd.get("note") ?? "")));
+  const link = useFormAction(async () => sendLinkAction(user.id));
   if (!open) return <button className="btn-secondary btn-sm min-h-9" onClick={() => setOpen(true)}><Pencil size={14} /> {tr("Ubah", "Edit")}</button>;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink-900/40 p-0 sm:items-center sm:p-4 anim-fade-in" onClick={() => setOpen(false)}>
@@ -66,6 +67,18 @@ export function UserEditor({ user, areas, supervisors }: { user: { id: string; n
           <div className="flex items-center justify-between gap-3">
             <Msg res={res} />
             <button disabled={pending} className="btn-primary ml-auto">{pending ? tr("Menyimpan...", "Saving...") : tr("Simpan", "Save")}</button>
+          </div>
+        </form>
+        <form action={link.action} className="mt-5 border-t border-ink-100 pt-4">
+          <div className="text-sm font-bold">{user.hasPassword ? tr("Atur ulang kata sandi", "Reset password") : tr("Undangan akun", "Account invitation")}</div>
+          <p className="mt-1 text-xs text-ink-500">
+            {user.hasPassword
+              ? tr("Kirim tautan ke surel pengguna untuk membuat kata sandi baru. Anda tidak pernah melihat kata sandinya.", "Send a link to the user's email to create a new password. You never see the password.")
+              : tr("Pengguna ini belum membuat kata sandi. Kirim ulang undangan bila surel sebelumnya hilang atau kedaluwarsa.", "This user has not created a password yet. Resend the invitation if the earlier email was lost or has expired.")}
+          </p>
+          <div className="mt-2 flex items-start gap-3">
+            <button disabled={link.pending} className="btn-secondary btn-sm shrink-0">{user.hasPassword ? tr("Kirim tautan atur ulang", "Send reset link") : tr("Kirim ulang undangan", "Resend invitation")}</button>
+            <div className="min-w-0 flex-1"><Msg res={link.res} /></div>
           </div>
         </form>
         <form action={adj.action} className="mt-5 border-t border-ink-100 pt-4">
@@ -88,12 +101,10 @@ export function NewUserForm({ areas, supervisors }: { areas: Area[]; supervisors
   return (
     <form action={action} className="space-y-3">
       <h3 className="font-bold">{tr("Tambah pengguna", "Add user")}</h3>
-      <Field label={tr("Email Google", "Google email")} required help={tr("Pengguna akan masuk dengan akun Google ini.", "The user will sign in with this Google account.")}><input name="email" type="email" className="input" required /></Field>
+      <Field label={tr("Surel kerja", "Work email")} required help={tr("Undangan untuk membuat kata sandi dikirim ke surel ini (berlaku 72 jam).", "An invitation to create a password is sent to this email (valid for 72 hours).")}><input name="email" type="email" className="input" required /></Field>
       <Fields areas={areas} supervisors={supervisors} />
-      <div className="flex items-center justify-between gap-3">
-        <Msg res={res} />
-        <button disabled={pending} className="btn-primary ml-auto">{pending ? tr("Menyimpan...", "Saving...") : tr("Buat akun aktif", "Create active account")}</button>
-      </div>
+      <button disabled={pending} className="btn-primary w-full sm:w-auto">{pending ? tr("Menyimpan...", "Saving...") : tr("Buat akun dan kirim undangan", "Create account and send invitation")}</button>
+      <Msg res={res} />
     </form>
   );
 }

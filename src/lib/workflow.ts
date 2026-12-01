@@ -21,11 +21,11 @@ const EN = labels("en");
 const summaryBi = (category: Category, risk: Risk) => bi(`${CATEGORY_LABEL[category]} - risiko ${RISK_LABEL[risk]}`, `${EN.CATEGORY_LABEL[category]} - ${EN.RISK_LABEL[risk]} risk`);
 const pointsEn = (n: number) => `${n} point${n === 1 ? "" : "s"}`;
 
-/** Nomor laporan unik per bulan (WIB) dari pencacah atomik di basis data */
-export async function nextReportNumber(date = new Date()) {
+/** Nomor laporan unik per organisasi per bulan (WIB) dari pencacah atomik di basis data */
+export async function nextReportNumber(orgId: string, date = new Date()) {
   const { y, m0 } = jktParts(date);
   const ym = `${y}${String(m0 + 1).padStart(2, "0")}`;
-  const key = `report:${ym}`;
+  const key = `report:${orgId}:${ym}`;
   for (let i = 0; i < 3; i++) {
     try {
       const c = await db.counter.upsert({ where: { key }, create: { key, value: 1 }, update: { value: { increment: 1 } } });
@@ -48,8 +48,8 @@ function isUniqueError(e: unknown) {
 }
 
 /** Menentukan area kerja dari koordinat; mengembalikan area terdekat dan apakah di luar radius */
-export async function resolveArea(lat: number | null, lng: number | null, fallbackAreaId?: string | null) {
-  const areas = await db.area.findMany({ where: { active: true } });
+export async function resolveArea(orgId: string, lat: number | null, lng: number | null, fallbackAreaId?: string | null) {
+  const areas = await db.area.findMany({ where: { organizationId: orgId, active: true } });
   if (lat == null || lng == null) {
     return { areaId: fallbackAreaId ?? null, outsideArea: false, flag: "Tanpa koordinat GPS, area diambil dari profil pelapor." };
   }
@@ -72,9 +72,9 @@ export async function resolveArea(lat: number | null, lng: number | null, fallba
  * Lokasi dipilih pelapor dari daftar area; koordinat GPS hanya pelengkap untuk memeriksa kesesuaian.
  * Bila area tidak dikirim (antrean luring versi lama), area ditentukan dari koordinat seperti sebelumnya.
  */
-export async function checkChosenArea(areaId: string | null | undefined, lat: number | null, lng: number | null, fallbackAreaId?: string | null) {
-  if (!areaId) return resolveArea(lat, lng, fallbackAreaId);
-  const area = await db.area.findFirst({ where: { id: areaId, active: true } });
+export async function checkChosenArea(orgId: string, areaId: string | null | undefined, lat: number | null, lng: number | null, fallbackAreaId?: string | null) {
+  if (!areaId) return resolveArea(orgId, lat, lng, fallbackAreaId);
+  const area = await db.area.findFirst({ where: { id: areaId, organizationId: orgId, active: true } });
   if (!area) throw await fail("Lokasi yang dipilih tidak ditemukan atau tidak aktif.", "The selected location was not found or is inactive.");
   if (lat == null || lng == null || area.lat == null || area.lng == null) return { areaId: area.id, outsideArea: false, flag: null as string | null };
   const dist = distanceM(lat, lng, area.lat, area.lng);
@@ -83,8 +83,8 @@ export async function checkChosenArea(areaId: string | null | undefined, lat: nu
 }
 
 /** Manager aktif yang menangani area; cadangan: seluruh Manager aktif */
-export async function managersForArea(areaId: string | null, excludeId?: string) {
-  const managers = await db.user.findMany({ where: { role: "MANAGER", status: "ACTIVE" }, select: { id: true, areaId: true, managedAreas: { select: { id: true } } } });
+export async function managersForArea(orgId: string, areaId: string | null, excludeId?: string) {
+  const managers = await db.user.findMany({ where: { organizationId: orgId, role: "MANAGER", status: "ACTIVE" }, select: { id: true, areaId: true, managedAreas: { select: { id: true } } } });
   const pool = managers.filter((m) => m.id !== excludeId);
   const inArea = areaId ? pool.filter((m) => m.managedAreas.some((a) => a.id === areaId) || m.areaId === areaId) : [];
   return (inArea.length ? inArea : pool).map((m) => m.id);
@@ -110,17 +110,17 @@ export function verifiableWhere(user: { id: string; areaId: string | null }): Pr
 }
 
 /** Superintendent aktif yang menerima tugas verifikasi untuk laporan ini (selaras dengan verifiableWhere) */
-export async function verifiersFor(reporter: { atasanId: string | null; areaId: string | null }, reportAreaId: string | null) {
+export async function verifiersFor(orgId: string, reporter: { atasanId: string | null; areaId: string | null }, reportAreaId: string | null) {
   if (reporter.atasanId) {
-    const atasan = await db.user.findUnique({ where: { id: reporter.atasanId }, select: { id: true, role: true, status: true } });
+    const atasan = await db.user.findFirst({ where: { id: reporter.atasanId, organizationId: orgId }, select: { id: true, role: true, status: true } });
     if (atasan && atasan.role === "SUPERINTENDENT" && atasan.status === "ACTIVE") return [atasan.id];
   }
   const areas = [reportAreaId, reporter.areaId].filter((x): x is string => !!x);
   if (areas.length) {
-    const same = await db.user.findMany({ where: { role: "SUPERINTENDENT", status: "ACTIVE", areaId: { in: areas } }, select: { id: true } });
+    const same = await db.user.findMany({ where: { organizationId: orgId, role: "SUPERINTENDENT", status: "ACTIVE", areaId: { in: areas } }, select: { id: true } });
     if (same.length) return same.map((s) => s.id);
   }
-  const all = await db.user.findMany({ where: { role: "SUPERINTENDENT", status: "ACTIVE" }, select: { id: true } });
+  const all = await db.user.findMany({ where: { organizationId: orgId, role: "SUPERINTENDENT", status: "ACTIVE" }, select: { id: true } });
   return all.map((s) => s.id);
 }
 
@@ -132,6 +132,8 @@ function inTx<T>(fn: (tx: Tx) => Promise<T>) {
 }
 
 export type NewReportInput = {
+  /** Organisasi aktif pelapor (lihat requireUser().orgId) */
+  organizationId: string;
   reporterId: string;
   category: Category;
   riskLevel: Risk;
@@ -153,14 +155,16 @@ export type NewReportInput = {
 };
 
 export async function createReport(input: NewReportInput) {
+  const orgId = input.organizationId;
   const reporter = await db.user.findUnique({ where: { id: input.reporterId } });
-  if (!reporter || reporter.status !== "ACTIVE") throw await fail("Pengguna tidak aktif.", "This user account is inactive.");
-  const settings = await getSettings();
+  // Pelapor anggota organisasi itu, atau pengelola sistem yang sedang membukanya
+  if (!reporter || reporter.status !== "ACTIVE" || (reporter.organizationId !== orgId && !reporter.isSuperAdmin)) throw await fail("Pengguna tidak aktif.", "This user account is inactive.");
+  const settings = await getSettings(orgId);
   const now = new Date();
   const path = reporter.role === "PENGAWAS" ? "A" : "B";
-  const { areaId, outsideArea, flag } = await checkChosenArea(input.areaId, input.lat ?? null, input.lng ?? null, reporter.areaId);
+  const { areaId, outsideArea, flag } = await checkChosenArea(orgId, input.areaId, input.lat ?? null, input.lng ?? null, reporter.organizationId === orgId ? reporter.areaId : null);
   if (input.proposedPicId) {
-    const pic = await db.user.findUnique({ where: { id: input.proposedPicId }, select: { status: true } });
+    const pic = await db.user.findFirst({ where: { id: input.proposedPicId, organizationId: orgId }, select: { status: true } });
     if (!pic || pic.status !== "ACTIVE") throw await fail("Penanggung jawab yang diusulkan tidak ditemukan atau tidak aktif.", "The proposed person in charge (PIC) was not found or is inactive.");
   }
   const highRisk = input.riskLevel === "TINGGI" || input.riskLevel === "EKSTREM";
@@ -168,7 +172,7 @@ export async function createReport(input: NewReportInput) {
 
   // Idempoten: pengiriman ulang dengan clientId yang sama mengembalikan laporan yang sudah ada
   if (input.clientId) {
-    const existing = await db.report.findUnique({ where: { clientId: input.clientId } });
+    const existing = await db.report.findFirst({ where: { clientId: input.clientId, organizationId: orgId } });
     if (existing) return { report: existing, duplicate: true };
   }
 
@@ -177,10 +181,11 @@ export async function createReport(input: NewReportInput) {
   let number = "";
   const escalated = path === "A" && highRisk && settings.escalateHighRisk;
   for (let attempt = 0; attempt < 50 && !report; attempt++) {
-    number = await nextReportNumber(now);
+    number = await nextReportNumber(orgId, now);
     try {
       report = await db.report.create({
         data: {
+          organizationId: orgId,
           number,
           clientId: input.clientId || null,
           reporterId: reporter.id,
@@ -219,7 +224,7 @@ export async function createReport(input: NewReportInput) {
       if (!isUniqueError(e)) throw e;
       const target = (e as Prisma.PrismaClientKnownRequestError).meta?.target;
       if (input.clientId && String(target ?? "").includes("clientId")) {
-        const existing = await db.report.findUnique({ where: { clientId: input.clientId } });
+        const existing = await db.report.findFirst({ where: { clientId: input.clientId, organizationId: orgId } });
         if (existing) return { report: existing, duplicate: true };
       }
     }
@@ -228,10 +233,10 @@ export async function createReport(input: NewReportInput) {
 
   const summary = summaryBi(input.category, input.riskLevel);
   if (path === "A") {
-    const verifiers = await verifiersFor(reporter, areaId);
+    const verifiers = await verifiersFor(orgId, reporter, areaId);
     await notify("TUGAS_VERIFIKASI", verifiers, bi(`Laporan baru perlu verifikasi: ${number}`, `New report requires verification: ${number}`), summary, `/laporan/${report.id}`);
     if (report.escalated) {
-      const managers = await managersForArea(areaId);
+      const managers = await managersForArea(orgId, areaId);
       await notify(
         "ESKALASI",
         managers,
@@ -241,15 +246,16 @@ export async function createReport(input: NewReportInput) {
       );
     }
   } else {
-    const managers = await managersForArea(areaId, reporter.role === "MANAGER" && settings.managerPeerReview ? reporter.id : undefined);
+    const managers = await managersForArea(orgId, areaId, reporter.role === "MANAGER" && settings.managerPeerReview ? reporter.id : undefined);
     await notify("TUGAS_KEPUTUSAN", managers, bi(`Laporan baru menunggu keputusan: ${number}`, `New report awaiting decision: ${number}`), summary, `/laporan/${report.id}`);
   }
-  await audit(reporter.id, "LAPORAN_DIBUAT", "Report", report.id, { number, path, status });
+  await audit({ orgId, actorId: reporter.id }, "LAPORAN_DIBUAT", "Report", report.id, { number, path, status });
   return { report, duplicate: false };
 }
 
-async function loadReport(id: string) {
-  const r = await db.report.findUnique({ where: { id }, include: { reporter: true, area: true } });
+/** Laporan milik organisasi aktif; laporan organisasi lain diperlakukan tidak ada */
+async function loadReport(orgId: string, id: string) {
+  const r = await db.report.findFirst({ where: { id, organizationId: orgId }, include: { reporter: true, area: true } });
   if (!r) throw await fail("Laporan tidak ditemukan.", "Report not found.");
   return r;
 }
@@ -263,12 +269,12 @@ export async function canVerify(user: { id: string; role: string; areaId: string
   return n === 1;
 }
 
-export async function verifyReport(actorId: string, reportId: string, result: "VALID" | "REVISI" | "TOLAK", note: string, rejectReason?: RejectReason) {
+export async function verifyReport(orgId: string, actorId: string, reportId: string, result: "VALID" | "REVISI" | "TOLAK", note: string, rejectReason?: RejectReason) {
   const actor = await db.user.findUnique({ where: { id: actorId } });
-  const report = await loadReport(reportId);
+  const report = await loadReport(orgId, reportId);
   if (!actor || !(await canVerify(actor, report))) throw await fail("Anda tidak berwenang memverifikasi laporan ini.", "You are not authorised to verify this report.");
   if (result !== "VALID" && !note.trim()) throw await fail("Catatan wajib diisi untuk revisi atau penolakan.", "A note is required for a revision request or rejection.");
-  const settings = await getSettings();
+  const settings = await getSettings(orgId);
   const now = new Date();
   const toStatus = result === "VALID" ? "MENUNGGU_KEPUTUSAN" : result === "REVISI" ? "PERLU_REVISI" : "DITOLAK";
   const points = await inTx(async (tx) => {
@@ -287,7 +293,7 @@ export async function verifyReport(actorId: string, reportId: string, result: "V
     return result === "VALID" ? awardValidationPoints(tx, reportId, settings) : 0;
   });
   if (result === "VALID") {
-    const managers = await managersForArea(report.areaId);
+    const managers = await managersForArea(orgId, report.areaId);
     await notify(
       "TUGAS_KEPUTUSAN",
       managers,
@@ -307,14 +313,14 @@ export async function verifyReport(actorId: string, reportId: string, result: "V
   } else {
     await notify("STATUS_LAPORAN", [report.reporterId], bi(`Laporan ${report.number} ditolak`, `Report ${report.number} has been rejected`), note, `/laporan/${reportId}`);
   }
-  await audit(actorId, "LAPORAN_DIVERIFIKASI", "Report", reportId, { result, points });
+  await audit({ orgId, actorId }, "LAPORAN_DIVERIFIKASI", "Report", reportId, { result, points });
 }
 
-export async function resubmitReport(actorId: string, reportId: string, data: { description: string; suggestion?: string | null; areaLabel?: string | null; riskLevel: Risk; category: Category; note?: string }) {
-  const report = await loadReport(reportId);
+export async function resubmitReport(orgId: string, actorId: string, reportId: string, data: { description: string; suggestion?: string | null; areaLabel?: string | null; riskLevel: Risk; category: Category; note?: string }) {
+  const report = await loadReport(orgId, reportId);
   if (report.reporterId !== actorId) throw await fail("Hanya pelapor yang dapat merevisi laporan.", "Only the reporter can revise this report.");
   if (report.status !== "PERLU_REVISI") throw await fail("Laporan tidak dalam status perlu revisi.", "This report is not in Revision required status.");
-  const settings = await getSettings();
+  const settings = await getSettings(orgId);
   const { note, ...fields } = data;
   const highRisk = fields.riskLevel === "TINGGI" || fields.riskLevel === "EKSTREM";
   const escalate = report.path === "A" && highRisk && settings.escalateHighRisk;
@@ -334,16 +340,16 @@ export async function resubmitReport(actorId: string, reportId: string, data: { 
   if (escalate && !report.escalated) {
     await notify(
       "ESKALASI",
-      await managersForArea(report.areaId),
+      await managersForArea(orgId, report.areaId),
       bi(`Eskalasi risiko ${RISK_LABEL[fields.riskLevel]}: ${report.number}`, `${EN.RISK_LABEL[fields.riskLevel]} risk escalation: ${report.number}`),
       bi("Risiko dinaikkan saat revisi. Menunggu verifikasi Superintendent.", "The risk level was raised during revision. Awaiting Superintendent verification."),
       `/laporan/${reportId}`,
     );
   }
   const prev = report.verifierId ? await db.user.findUnique({ where: { id: report.verifierId }, select: { id: true, role: true, status: true } }) : null;
-  const verifiers = prev && prev.status === "ACTIVE" && (prev.role === "SUPERINTENDENT" || prev.role === "ADMIN") ? [prev.id] : await verifiersFor(report.reporter, report.areaId);
+  const verifiers = prev && prev.status === "ACTIVE" && (prev.role === "SUPERINTENDENT" || prev.role === "ADMIN") ? [prev.id] : await verifiersFor(orgId, report.reporter, report.areaId);
   await notify("TUGAS_VERIFIKASI", verifiers, bi(`Revisi laporan ${report.number} dikirim`, `Revised report ${report.number} submitted`), note, `/laporan/${reportId}`);
-  await audit(actorId, "LAPORAN_DIREVISI", "Report", reportId);
+  await audit({ orgId, actorId }, "LAPORAN_DIREVISI", "Report", reportId);
 }
 
 export function canDecide(user: { id: string; role: string }, report: { status: string; reporterId: string; reporter: { role: string } }, peerReview: boolean) {
@@ -367,17 +373,17 @@ export type DecisionInput = {
   rejectReason?: RejectReason;
 };
 
-export async function decideReport(actorId: string, reportId: string, input: DecisionInput) {
+export async function decideReport(orgId: string, actorId: string, reportId: string, input: DecisionInput) {
   const actor = await db.user.findUnique({ where: { id: actorId } });
-  const report = await loadReport(reportId);
-  const settings = await getSettings();
+  const report = await loadReport(orgId, reportId);
+  const settings = await getSettings(orgId);
   if (!actor || !canDecide(actor, report, settings.managerPeerReview)) throw await fail("Anda tidak berwenang memutuskan laporan ini.", "You are not authorised to decide on this report.");
   const now = new Date();
   if (input.result === "SETUJU") {
     if (!input.picId && !input.picName?.trim()) throw await fail("Penanggung jawab wajib ditetapkan.", "A person in charge (PIC) must be assigned.");
     if (!input.targetDate) throw await fail("Target selesai wajib diisi.", "Target date is required.");
     if (!input.controlHierarchy) throw await fail("Pilih hierarki pengendalian.", "Select a level in the hierarchy of controls.");
-    const pic = input.picId ? await db.user.findUnique({ where: { id: input.picId } }) : null;
+    const pic = input.picId ? await db.user.findFirst({ where: { id: input.picId, organizationId: orgId } }) : null;
     if (input.picId && (!pic || pic.status !== "ACTIVE")) throw await fail("Penanggung jawab tidak ditemukan atau tidak aktif.", "The person in charge (PIC) was not found or is inactive.");
     const points = await inTx(async (tx) => {
     await transition(tx, reportId, "MENUNGGU_KEPUTUSAN", {
@@ -410,7 +416,7 @@ export async function decideReport(actorId: string, reportId: string, input: Dec
     );
     // Isi notifikasi penugasan adalah uraian laporan yang ditulis pelapor (tidak diterjemahkan)
     if (pic && pic.id !== report.reporterId) await notify("PENUGASAN", [pic.id], bi(`Anda ditunjuk sebagai penanggung jawab: ${report.number}`, `You have been assigned as person in charge (PIC): ${report.number}`), report.description, `/laporan/${reportId}`);
-    await audit(actorId, "LAPORAN_DISETUJUI", "Report", reportId, { pic: pic?.id ?? input.picName, target: input.targetDate, points });
+    await audit({ orgId, actorId }, "LAPORAN_DISETUJUI", "Report", reportId, { pic: pic?.id ?? input.picName, target: input.targetDate, points });
   } else {
     if (!input.note?.trim()) throw await fail("Alasan penolakan wajib diisi.", "A reason for rejection is required.");
     const reason = input.rejectReason ?? "TIDAK_PERLU_TINDAKAN";
@@ -421,7 +427,7 @@ export async function decideReport(actorId: string, reportId: string, input: Dec
       if (reason === "GANDA" || reason === "TIDAK_BENAR") await revokePoints(tx, reportId, reason === "GANDA" ? "laporan ganda" : "laporan tidak benar");
     });
     await notify("STATUS_LAPORAN", [report.reporterId], bi(`Laporan ${report.number} ditolak Manager`, `Report ${report.number} rejected by the Manager`), input.note, `/laporan/${reportId}`);
-    await audit(actorId, "LAPORAN_DITOLAK", "Report", reportId, { reason });
+    await audit({ orgId, actorId }, "LAPORAN_DITOLAK", "Report", reportId, { reason });
   }
 }
 
@@ -430,9 +436,9 @@ export function canProgress(user: { id: string; role: string }, report: { status
   return user.role === "ADMIN" || user.role === "MANAGER" || report.picId === user.id || report.deciderId === user.id;
 }
 
-export async function updateProgress(actorId: string, reportId: string, pct: number, note: string, done: boolean, photo?: { mime: string; data: Uint8Array<ArrayBuffer>; thumb?: Uint8Array<ArrayBuffer> | null }) {
+export async function updateProgress(orgId: string, actorId: string, reportId: string, pct: number, note: string, done: boolean, photo?: { mime: string; data: Uint8Array<ArrayBuffer>; thumb?: Uint8Array<ArrayBuffer> | null }) {
   const actor = await db.user.findUnique({ where: { id: actorId } });
-  const report = await loadReport(reportId);
+  const report = await loadReport(orgId, reportId);
   if (!actor || !canProgress(actor, report)) throw await fail("Anda tidak berwenang memperbarui progres laporan ini.", "You are not authorised to update the progress of this report.");
   const now = new Date();
   const pctFinal = done ? 100 : Math.max(0, Math.min(99, pct));
@@ -444,7 +450,7 @@ export async function updateProgress(actorId: string, reportId: string, pct: num
   if (done) {
     await notify("TINDAK_LANJUT", [report.deciderId, report.verifierId].filter((x) => x !== actorId), bi(`Perbaikan ${report.number} dilaporkan selesai`, `Corrective action for ${report.number} reported as complete`), note, `/laporan/${reportId}`);
   }
-  await audit(actorId, done ? "PERBAIKAN_SELESAI" : "PROGRES_DIPERBARUI", "Report", reportId, { pct: pctFinal });
+  await audit({ orgId, actorId }, done ? "PERBAIKAN_SELESAI" : "PROGRES_DIPERBARUI", "Report", reportId, { pct: pctFinal });
 }
 
 export function canClose(user: { id: string; role: string }, report: { status: string; verifierId: string | null; deciderId: string | null }) {
@@ -452,11 +458,11 @@ export function canClose(user: { id: string; role: string }, report: { status: s
   return user.role === "ADMIN" || user.role === "MANAGER" || (user.role === "SUPERINTENDENT" && report.verifierId === user.id);
 }
 
-export async function closeReport(actorId: string, reportId: string, accepted: boolean, note: string, suggestionApplied: boolean) {
+export async function closeReport(orgId: string, actorId: string, reportId: string, accepted: boolean, note: string, suggestionApplied: boolean) {
   const actor = await db.user.findUnique({ where: { id: actorId } });
-  const report = await loadReport(reportId);
+  const report = await loadReport(orgId, reportId);
   if (!actor || !canClose(actor, report)) throw await fail("Anda tidak berwenang menutup laporan ini.", "You are not authorised to close this report.");
-  const settings = await getSettings();
+  const settings = await getSettings(orgId);
   const now = new Date();
   if (!accepted) {
     if (!note.trim()) throw await fail("Catatan wajib diisi bila hasil perbaikan belum diterima.", "A note is required if the corrective action is not yet accepted.");
@@ -465,7 +471,7 @@ export async function closeReport(actorId: string, reportId: string, accepted: b
       await tx.reportEvent.create({ data: { reportId, type: "PROGRES", actorId, fromStatus: "MENUNGGU_PENUTUPAN", toStatus: "DALAM_PERBAIKAN", note: `Hasil belum diterima: ${note}` } });
     });
     await notify("TINDAK_LANJUT", [report.picId, report.reporterId], bi(`Perbaikan ${report.number} perlu disempurnakan`, `Corrective action for ${report.number} requires further work`), note, `/laporan/${reportId}`);
-    await audit(actorId, "PENUTUPAN_DITOLAK", "Report", reportId);
+    await audit({ orgId, actorId }, "PENUTUPAN_DITOLAK", "Report", reportId);
     return;
   }
   const onTime = report.targetDate ? (report.completedAt ?? now) <= report.targetDate : null;
@@ -483,11 +489,15 @@ export async function closeReport(actorId: string, reportId: string, accepted: b
       : bi("Hasil perbaikan telah diverifikasi.", "The corrective action has been verified."),
     `/laporan/${reportId}`,
   );
-  await audit(actorId, "LAPORAN_DITUTUP", "Report", reportId, { onTime, bonus });
+  await audit({ orgId, actorId }, "LAPORAN_DITUTUP", "Report", reportId, { onTime, bonus });
 }
 
-/** Scope daftar laporan sesuai peran */
-export function reportScope(user: { id: string; role: string; areaId: string | null }): Prisma.ReportWhereInput {
+/** Scope daftar laporan sesuai organisasi aktif dan peran */
+export function reportScope(user: { id: string; role: string; areaId: string | null; orgId: string }): Prisma.ReportWhereInput {
+  return { AND: [{ organizationId: user.orgId }, roleScope(user)] };
+}
+
+function roleScope(user: { id: string; role: string; areaId: string | null }): Prisma.ReportWhereInput {
   switch (user.role) {
     case "ADMIN":
     case "DIREKSI":

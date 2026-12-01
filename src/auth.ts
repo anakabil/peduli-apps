@@ -1,59 +1,73 @@
-import NextAuth from "next-auth";
+import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import type { AdapterUser } from "next-auth/adapters";
 import { OAuth2Client } from "google-auth-library";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { authConfig } from "./auth.config";
-import { envBool, envList, googleClientId, oneTapClientId } from "@/lib/env";
-import { DEMO_DOMAIN, ensureDemoAccounts, ensureSampleRewards } from "@/lib/demo-accounts";
+import { authSecret, envBool, googleClientId, oneTapClientId } from "@/lib/env";
+import { createDemoOrganization, DEMO_DOMAIN } from "@/lib/demo-accounts";
+import { verifyPassword } from "@/lib/password";
 
-function adminEmails() {
-  return envList("ADMIN_EMAILS");
-}
-
-function allowedDomains() {
-  return envList("ALLOWED_EMAIL_DOMAINS").map((d) => d.replace(/^@/, ""));
-}
-
+/**
+ * Cara masuk PEDULI (layanan SaaS):
+ *  1. Surel dan kata sandi: akun organisasi berkontrak, dibuat pengelola lewat undangan surel (src/lib/accounts.ts).
+ *  2. Google (tombol dan One Tap): hanya untuk mencoba aplikasi. Akun Google baru mendapat organisasi demo sendiri.
+ *     Surel yang terdaftar di organisasi berkontrak tidak dapat masuk lewat Google.
+ *  3. Ganti peran demo: berpindah ke akun peran contoh di organisasi demo milik sendiri, dengan token bertanda tangan.
+ */
 export function isDemoMode() {
   return envBool("DEMO_MODE");
 }
 
-/** Email boleh masuk bila: admin, sudah didaftarkan admin (ada di basis data), atau sesuai domain yang diizinkan */
-async function emailAllowed(email?: string | null) {
-  if (!email) return false;
-  const e = email.trim().toLowerCase();
-  if (adminEmails().includes(e)) return true;
-  const domains = allowedDomains();
-  if (domains.length === 0) return true;
-  if (domains.some((d) => e.endsWith(`@${d}`))) return true;
-  const registered = await db.user.findUnique({ where: { email: e }, select: { status: true } });
-  return !!registered && registered.status !== "INACTIVE";
-}
-
-/** Menentukan peran dan status awal untuk akun baru */
-function initialProfile(email?: string | null) {
-  const e = (email ?? "").toLowerCase();
-  if (adminEmails().includes(e)) return { role: "ADMIN", status: "ACTIVE" };
-  return { role: "PENGAWAS", status: "PENDING" };
-}
-
-async function upsertGoogleUser(payload: { sub: string; email?: string; name?: string; picture?: string }) {
-  const email = payload.email?.toLowerCase();
-  if (!email) return null;
-  const existing = await db.user.findUnique({ where: { email } });
-  if (existing) {
-    const data: { name?: string; image?: string } = {};
-    if (!existing.name && payload.name) data.name = payload.name;
-    if (!existing.image && payload.picture) data.image = payload.picture;
-    if (Object.keys(data).length) await db.user.update({ where: { id: existing.id }, data });
-    return existing;
+class LoginError extends CredentialsSignin {
+  constructor(code: string) {
+    super(code);
+    this.code = code;
   }
-  const profile = initialProfile(email);
-  return db.user.create({
-    data: { email, name: payload.name, image: payload.picture, emailVerified: new Date(), ...profile },
-  });
+}
+
+// ---------- Pembatas percobaan masuk (satu server; cukup untuk VPS tunggal) ----------
+const FAIL_WINDOW_MS = 15 * 60_000;
+const FAIL_LIMIT = 5;
+const failures = new Map<string, number[]>();
+function tooManyFailures(email: string) {
+  const now = Date.now();
+  const recent = (failures.get(email) ?? []).filter((t) => now - t < FAIL_WINDOW_MS);
+  failures.set(email, recent);
+  return recent.length >= FAIL_LIMIT;
+}
+function recordFailure(email: string) {
+  failures.set(email, [...(failures.get(email) ?? []), Date.now()]);
+}
+
+// ---------- Token ganti peran demo ----------
+const PERSONA_TTL_MS = 2 * 60_000;
+function personaSig(payload: string) {
+  return createHmac("sha256", `${authSecret()}:persona`).update(payload).digest("base64url");
+}
+/** Token sekali pakai berumur pendek untuk berpindah ke akun peran contoh (dibuat setelah hak diperiksa di server) */
+export function personaToken(userId: string) {
+  const payload = `${userId}.${Date.now() + PERSONA_TTL_MS}`;
+  return `${payload}.${personaSig(payload)}`;
+}
+function readPersonaToken(token: string) {
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  const payload = `${parts[0]}.${parts[1]}`;
+  const a = Buffer.from(personaSig(payload));
+  const b = Buffer.from(parts[2]);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  if (Number(parts[1]) < Date.now()) return null;
+  return parts[0];
+}
+
+/** Akun yang boleh masuk lewat Google: hanya akun di organisasi demo */
+async function googleUserState(email: string) {
+  const u = await db.user.findUnique({ where: { email }, select: { id: true, organization: { select: { isDemo: true } } } });
+  if (!u) return "baru" as const;
+  return u.organization.isDemo ? ("demo" as const) : ("kontrak" as const);
 }
 
 const baseAdapter = PrismaAdapter(db);
@@ -62,18 +76,39 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
   adapter: {
     ...baseAdapter,
-    // Profil awal hanya untuk pengguna yang benar-benar baru. Akun yang sudah ada (dibuat admin atau lewat One Tap)
-    // hanya ditautkan, sehingga peran dan statusnya tidak tertimpa. Email disimpan dalam huruf kecil.
+    // Dipanggil Auth.js hanya untuk akun Google baru (lolos callback signIn): buat organisasi demo sendiri
     createUser: async ({ id: _ignored, ...data }) => {
       void _ignored;
-      const email = data.email.trim().toLowerCase();
-      return (await db.user.create({ data: { ...data, email, ...initialProfile(email) } })) as AdapterUser;
+      const { user } = await createDemoOrganization(db, { email: data.email.trim().toLowerCase(), name: data.name, image: data.image });
+      return user as AdapterUser;
     },
     getUserByEmail: async (email) => (await db.user.findUnique({ where: { email: email.trim().toLowerCase() } })) as AdapterUser | null,
   },
   providers: [
     ...authConfig.providers,
-    // Google One Tap: klien mengirim ID token, server memverifikasi ke Google
+    // Surel dan kata sandi untuk organisasi berkontrak dan pengelola sistem
+    Credentials({
+      id: "password",
+      name: "Surel dan kata sandi",
+      credentials: { email: { type: "email" }, password: { type: "password" } },
+      async authorize(creds) {
+        const email = typeof creds?.email === "string" ? creds.email.trim().toLowerCase() : "";
+        const password = typeof creds?.password === "string" ? creds.password : "";
+        if (!email || !password) throw new LoginError("salah");
+        if (tooManyFailures(email)) throw new LoginError("terkunci");
+        const user = await db.user.findUnique({ where: { email }, include: { organization: { select: { active: true, isDemo: true } } } });
+        if (!user || !(await verifyPassword(password, user.passwordHash))) {
+          recordFailure(email);
+          if (user) await db.auditLog.create({ data: { organizationId: user.organizationId, actorId: user.id, action: "MASUK_GAGAL" } }).catch(() => {});
+          throw new LoginError("salah");
+        }
+        failures.delete(email);
+        if (user.status === "INACTIVE") throw new LoginError("nonaktif");
+        if (!user.isSuperAdmin && !user.organization.active) throw new LoginError("organisasi");
+        return { id: user.id, email: user.email, name: user.name, image: user.image };
+      },
+    }),
+    // Google One Tap (demo): klien mengirim ID token, server memverifikasi ke Google
     Credentials({
       id: "google-onetap",
       name: "Google One Tap",
@@ -86,36 +121,24 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const ticket = await client.verifyIdToken({ idToken: credential, audience: clientId });
         const payload = ticket.getPayload();
         if (!payload?.email || !payload.email_verified) return null;
-        if (!(await emailAllowed(payload.email))) return null;
-        const user = await upsertGoogleUser({ sub: payload.sub, email: payload.email, name: payload.name, picture: payload.picture });
-        if (!user) return null;
+        const email = payload.email.toLowerCase();
+        const state = await googleUserState(email);
+        if (state === "kontrak") throw new LoginError("kontrak");
+        if (state === "baru" && !isDemoMode()) throw new LoginError("demo");
+        const user = state === "demo" ? await db.user.findUniqueOrThrow({ where: { email } }) : (await createDemoOrganization(db, { email, name: payload.name, image: payload.picture })).user;
         return { id: user.id, email: user.email, name: user.name, image: user.image };
       },
     }),
-    // Mode demo: masuk sebagai akun contoh tanpa Google (hanya bila DEMO_MODE=true)
+    // Ganti peran di organisasi demo milik sendiri (token dibuat oleh switchPersonaAction setelah pemeriksaan hak)
     Credentials({
-      id: "demo",
-      name: "Akun demo",
-      credentials: { email: { type: "text" } },
+      id: "demo-persona",
+      name: "Peran demo",
+      credentials: { token: { type: "text" } },
       async authorize(creds) {
-        if (!isDemoMode()) return null;
-        const email = typeof creds?.email === "string" ? creds.email.toLowerCase() : "";
-        if (!email.endsWith(DEMO_DOMAIN)) return null;
-        let user = await db.user.findUnique({ where: { email } });
-        if (!user) {
-          // Database baru: siapkan akun, area, dan katalog contoh sekali, tanpa mengubah data yang sudah ada.
-          // Dua login demo bersamaan bisa bentrok pada data unik; percobaan kedua memakai data yang sudah terbentuk.
-          for (let attempt = 0; attempt < 2 && !user; attempt++) {
-            try {
-              await ensureDemoAccounts(db);
-              await ensureSampleRewards(db);
-            } catch (e) {
-              if (attempt === 1) throw e;
-            }
-            user = await db.user.findUnique({ where: { email } });
-          }
-        }
-        if (!user || user.status !== "ACTIVE") return null;
+        const userId = readPersonaToken(typeof creds?.token === "string" ? creds.token : "");
+        if (!userId) return null;
+        const user = await db.user.findUnique({ where: { id: userId }, include: { organization: { select: { isDemo: true } } } });
+        if (!user || !user.organization.isDemo || user.status !== "ACTIVE") return null;
         return { id: user.id, email: user.email, name: user.name, image: user.image };
       },
     }),
@@ -125,7 +148,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     async signIn({ user, account, profile }) {
       if (account?.provider === "google") {
         const email = (profile?.email ?? user.email ?? "").toLowerCase();
-        if (!(await emailAllowed(email))) return "/masuk?error=domain";
+        if (!email || email.endsWith(DEMO_DOMAIN)) return "/masuk?error=salah";
+        const state = await googleUserState(email);
+        if (state === "kontrak") return "/masuk?error=kontrak";
+        if (state === "baru" && !isDemoMode()) return "/masuk?error=demo";
       }
       return true;
     },
@@ -133,15 +159,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   events: {
     async signIn({ user, account }) {
       if (!user.id) return;
-      await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }).catch(() => {});
+      const u = await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() }, select: { organizationId: true } }).catch(() => null);
       await db.auditLog
-        .create({ data: { actorId: user.id, action: "MASUK", detail: JSON.stringify({ provider: account?.provider }) } })
+        .create({ data: { organizationId: u?.organizationId ?? null, actorId: user.id, action: "MASUK", detail: JSON.stringify({ provider: account?.provider }) } })
         .catch(() => {});
     },
     async signOut(message) {
       const token = "token" in message ? message.token : null;
       const id = token?.id as string | undefined;
-      if (id) await db.auditLog.create({ data: { actorId: id, action: "KELUAR" } }).catch(() => {});
+      if (!id) return;
+      const u = await db.user.findUnique({ where: { id }, select: { organizationId: true } }).catch(() => null);
+      await db.auditLog.create({ data: { organizationId: u?.organizationId ?? null, actorId: id, action: "KELUAR" } }).catch(() => {});
     },
   },
 });

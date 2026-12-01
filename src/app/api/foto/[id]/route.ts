@@ -1,16 +1,15 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
 import { db } from "@/lib/db";
+import { getCurrentUser, blockReason } from "@/lib/session";
 import { reportScope } from "@/lib/workflow";
 
 export const runtime = "nodejs";
 const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await auth().catch(() => null);
-  if (!session?.user?.id) return new NextResponse("Unauthorized", { status: 401 });
-  const user = await db.user.findUnique({ where: { id: session.user.id }, select: { id: true, role: true, areaId: true, status: true } });
-  if (!user || user.status !== "ACTIVE") return new NextResponse("Forbidden", { status: 403 });
+  const user = await getCurrentUser();
+  if (!user) return new NextResponse("Unauthorized", { status: 401 });
+  if (blockReason(user)) return new NextResponse("Forbidden", { status: 403 });
   const { id } = await params;
   // Hanya foto dari laporan dalam lingkup akses pengguna
   // ?ukuran=kecil: hanya gambar kecil yang dibaca dari basis data agar daftar laporan ringan

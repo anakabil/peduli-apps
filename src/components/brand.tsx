@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Info } from "lucide-react";
-import { DEVELOPER_CREDIT, COMPANY_NAME } from "@/lib/constants";
+import { DEVELOPER_CREDIT, PROVIDER_NAME } from "@/lib/constants";
 
 export function PeduliLogo({ height = 40, className = "" }: { height?: number; className?: string }) {
   const width = Math.round(height * (1373 / 442));
@@ -21,15 +21,33 @@ export function PeduliMark({ size = 40, className = "" }: { size?: number; class
   return <Image src="/brand/peduli-mark.png" alt="PEDULI" width={size} height={Math.round(size * (436 / 493))} className={className} priority />;
 }
 
-export function GysLogo({ size = 44, className = "" }: { size?: number; className?: string }) {
-  return <Image src="/brand/gys-logo.png" alt={COMPANY_NAME} width={size} height={size} className={className} />;
+/** Logo Nusa Safety, penyedia layanan PEDULI */
+export function NusaSafetyMark({ size = 44, className = "" }: { size?: number; className?: string }) {
+  return <Image src="/brand/nusa-safety-mark.png" alt="Nusa Safety" width={size} height={size} className={className} />;
+}
+
+/**
+ * Logo organisasi pengguna, diunggah pengelola sistem dan disajikan aplikasi setelah hak lihat diperiksa.
+ * Tanpa logo: inisial nama organisasi.
+ */
+export function OrgLogo({ org, size = 40, className = "" }: { org: { id: string; name: string; logoUpdatedAt: Date | null }; size?: number; className?: string }) {
+  if (org.logoUpdatedAt) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={`/api/organisasi/${org.id}/logo?v=${org.logoUpdatedAt.getTime()}`} alt={org.name} width={size} height={size} className={`object-contain ${className}`} style={{ width: size, height: size }} />;
+  }
+  const initials = org.name.replace(/^(PT|CV|UD)\.?\s+/i, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
+  return (
+    <span aria-label={org.name} className={`inline-flex items-center justify-center rounded-lg bg-brand-50 font-bold text-brand-700 ${className}`} style={{ width: size, height: size, fontSize: Math.round(size * 0.38) }}>
+      {initials || "?"}
+    </span>
+  );
 }
 
 export function Credit({ className = "" }: { className?: string }) {
   return (
     <div className={`flex flex-col items-center gap-1 text-center text-[11px] text-ink-400 ${className}`}>
       <div>
-        &copy; {new Date().getFullYear()} {COMPANY_NAME}
+        &copy; {new Date().getFullYear()} {PROVIDER_NAME}
       </div>
       <div className="font-medium tracking-wide">{DEVELOPER_CREDIT}</div>
     </div>

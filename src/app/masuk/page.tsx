@@ -1,14 +1,16 @@
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ShieldCheck, MapPin, Award, Lock, Users, Fingerprint, Info } from "lucide-react";
+import { AuthError } from "next-auth";
+import { ShieldCheck, MapPin, Award, Lock, Users, Fingerprint, Info, Mail, KeyRound, FlaskConical } from "lucide-react";
 import { signIn, isDemoMode } from "@/auth";
 import { getCurrentUser } from "@/lib/session";
-import { PeduliLogo, GysLogo, Credit } from "@/components/brand";
+import { db } from "@/lib/db";
+import { PeduliLogo, NusaSafetyMark, Credit } from "@/components/brand";
 import { GoogleOneTap } from "./one-tap";
-import { DemoLogin } from "./demo-login";
 import { InstallPrompt } from "@/components/pwa/install-prompt";
-import { APP_TAGLINE, COMPANY_NAME } from "@/lib/constants";
+import { APP_TAGLINE } from "@/lib/constants";
+import { DEMO_DAYS } from "@/lib/demo-accounts";
 import { envBlocking, envIssues, envDiagnostics } from "@/lib/env-check";
 import { googleClientId, googleClientSecret, oneTapClientId } from "@/lib/env";
 import { SetupChecklist } from "./setup-checklist";
@@ -22,11 +24,17 @@ export async function generateMetadata() {
 }
 
 const errors = (tr: Tr): Record<string, string> => ({
-  domain: tr("Email Anda tidak termasuk domain yang diizinkan. Hubungi admin program.", "Your email address is not in an allowed domain. Contact the program admin."),
+  salah: tr("Surel atau kata sandi tidak sesuai.", "Incorrect email or password."),
+  terkunci: tr("Terlalu banyak percobaan gagal. Tunggu 15 menit, atau atur ulang kata sandi.", "Too many failed attempts. Wait 15 minutes, or reset your password."),
+  nonaktif: tr("Akun Anda dinonaktifkan. Hubungi administrator organisasi Anda.", "Your account has been deactivated. Contact your organisation administrator."),
+  organisasi: tr("Langganan organisasi Anda sedang tidak aktif. Hubungi Nusa Safety.", "Your organisation's subscription is inactive. Contact Nusa Safety."),
+  kontrak: tr("Surel ini terdaftar di organisasi pelanggan. Masuk dengan surel dan kata sandi.", "This email belongs to a subscribed organisation. Sign in with your email and password."),
+  demo: tr("Mode demo sedang tidak tersedia.", "Demo mode is currently unavailable."),
+  tautan: tr("Kata sandi tersimpan. Silakan masuk.", "Password saved. Please sign in."),
   OAuthSignin: tr("Gagal memulai proses masuk Google. Coba lagi.", "Could not start Google sign-in. Please try again."),
   OAuthCallbackError: tr("Proses masuk Google dibatalkan atau gagal.", "Google sign-in was cancelled or failed."),
   Configuration: tr("Konfigurasi Google OAuth belum lengkap. Hubungi admin.", "Google OAuth configuration is incomplete. Contact the admin."),
-  CredentialsSignin: tr("Akun tidak dikenali atau tidak diizinkan.", "Account not recognised or not permitted."),
+  CredentialsSignin: tr("Surel atau kata sandi tidak sesuai.", "Incorrect email or password."),
   AccessDenied: tr("Akses ditolak.", "Access denied."),
 });
 
@@ -35,10 +43,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   if (blocking.length) return <SetupChecklist issues={envIssues()} diag={envDiagnostics()} />;
   // Arahkan ke beranda hanya bila pengguna sesi masih ada di basis data (hindari putaran pengalihan untuk sesi yatim)
   const current = await getCurrentUser().catch(() => null);
-  if (current) redirect(current.status === "ACTIVE" ? "/beranda" : "/menunggu");
+  if (current) redirect(current.status !== "ACTIVE" ? "/menunggu" : current.isSuperAdmin && current.org.isOperator ? "/operator" : "/beranda");
   const { tr } = await getTr();
   const sp = await searchParams;
-  const error = sp.error ? errors(tr)[sp.error] ?? tr("Terjadi kendala saat masuk. Coba lagi.", "A problem occurred while signing in. Please try again.") : null;
+  const notice = sp.error === "tautan" ? errors(tr).tautan : null;
+  const error = sp.error && !notice ? errors(tr)[sp.error] ?? tr("Terjadi kendala saat masuk. Coba lagi.", "A problem occurred while signing in. Please try again.") : null;
   const googleReady = !!googleClientId() && !!googleClientSecret();
   const oneTap = googleReady ? oneTapClientId() : "";
   const demo = isDemoMode();
@@ -53,11 +62,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <div className="absolute inset-0 grid-lines opacity-60" />
         <div className="relative flex items-center gap-4">
           <div className="rounded-2xl bg-white p-2.5 shadow-float">
-            <GysLogo size={44} />
+            <NusaSafetyMark size={44} />
           </div>
           <div>
-            <div className="text-sm font-semibold tracking-wide text-white/90">{COMPANY_NAME}</div>
-            <div className="text-xs text-white/60">{tr("Program pelaporan bahaya dan pengendalian risiko", "Hazard reporting and risk control program")}</div>
+            <div className="text-sm font-semibold tracking-wide text-white/90">Nusa Safety</div>
+            <div className="text-xs text-white/60">{tr("Layanan pelaporan bahaya dan pengendalian risiko untuk organisasi", "Hazard reporting and risk control service for organisations")}</div>
           </div>
         </div>
         <div className="relative max-w-lg anim-fade-up">
@@ -91,8 +100,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <section className="flex min-h-dvh flex-col items-center justify-center px-5 pb-10 pt-16 lg:min-h-0 lg:py-10">
         <div className="w-full max-w-sm anim-scale-in">
           <div className="mb-5 flex items-center justify-center gap-2.5 lg:hidden">
-            <GysLogo size={28} className="rounded" />
-            <span className="text-xs font-medium text-ink-600">{COMPANY_NAME}</span>
+            <NusaSafetyMark size={28} className="rounded" />
+            <span className="text-xs font-medium text-ink-600">Nusa Safety</span>
           </div>
           <div className="card p-7 md:p-8">
             <div className="flex justify-center">
@@ -100,38 +109,79 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             </div>
             <p className="mt-4 text-center text-sm text-ink-600">{tr("Masuk untuk melaporkan bahaya dan memantau tindak lanjutnya.", "Sign in to report hazards and track their follow-up.")}</p>
 
+            {notice && <div className="mt-5 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800">{notice}</div>}
             {error && <div className="mt-5 rounded-xl border border-red/20 bg-red/5 px-4 py-3 text-sm text-red">{error}</div>}
 
-            <div className="mt-7 space-y-3">
-              {googleReady ? (
-                <form
-                  action={async () => {
-                    "use server";
-                    await signIn("google", { redirectTo: "/beranda" });
-                  }}
-                >
-                  <button className="btn-primary btn-lg w-full">
-                    <GoogleIcon /> {tr("Masuk dengan akun Google", "Sign in with Google")}
-                  </button>
-                </form>
-              ) : process.env.NODE_ENV !== "production" ? (
-                <div className="rounded-xl border border-dashed border-ink-200 bg-ink-50 p-4 text-xs text-ink-500">
-                  <div className="flex items-center gap-2 font-semibold text-ink-700">
-                    <Lock size={14} /> {tr("Google OAuth belum dikonfigurasi", "Google OAuth is not configured")}
-                  </div>
-                  {tr("Isi AUTH_GOOGLE_ID dan AUTH_GOOGLE_SECRET pada berkas .env untuk mengaktifkan masuk dengan Google. Lihat README.", "Set AUTH_GOOGLE_ID and AUTH_GOOGLE_SECRET in the .env file to enable Google sign-in. See the README.")}
+            {/* Organisasi pelanggan: surel dan kata sandi dari undangan */}
+            <form
+              className="mt-6 space-y-3"
+              action={async (fd: FormData) => {
+                "use server";
+                const email = String(fd.get("email") ?? "").trim().toLowerCase();
+                // Tujuan setelah masuk ditentukan di server: pengelola sistem ke konsol, lainnya ke beranda
+                const target = (await db.user.findUnique({ where: { email }, select: { isSuperAdmin: true } }))?.isSuperAdmin ? "/operator" : "/beranda";
+                try {
+                  await signIn("password", { email, password: String(fd.get("password") ?? ""), redirectTo: target });
+                } catch (e) {
+                  if (e instanceof AuthError) redirect(`/masuk?error=${"code" in e && typeof e.code === "string" ? e.code : "salah"}`);
+                  throw e;
+                }
+              }}
+            >
+              <label className="block">
+                <span className="label">{tr("Surel", "Email")}</span>
+                <div className="relative">
+                  <Mail size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
+                  <input name="email" type="email" required autoComplete="username" className="input pl-9" placeholder="nama@perusahaan.co.id" />
                 </div>
-              ) : !demo ? (
-                <div className="rounded-xl border border-ink-200 bg-ink-50 p-4 text-sm text-ink-600">{tr("Masuk dengan Google belum tersedia. Hubungi admin program PEDULI.", "Google sign-in is not available yet. Contact the PEDULI program admin.")}</div>
-              ) : null}
-              {oneTap && <GoogleOneTap clientId={oneTap} />}
-              {demo && <DemoLogin />}
-            </div>
+              </label>
+              <label className="block">
+                <span className="label">{tr("Kata sandi", "Password")}</span>
+                <div className="relative">
+                  <KeyRound size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-400" />
+                  <input name="password" type="password" required autoComplete="current-password" className="input pl-9" />
+                </div>
+              </label>
+              <button className="btn-primary btn-lg w-full">{tr("Masuk", "Sign in")}</button>
+              <div className="text-right">
+                <Link href="/masuk/lupa" className="text-xs font-semibold text-brand-700 hover:underline">
+                  {tr("Lupa kata sandi?", "Forgot password?")}
+                </Link>
+              </div>
+            </form>
+
+            {/* Mencoba aplikasi: akun Google membuat organisasi demo sendiri */}
+            {demo && (googleReady || !!oneTap) && (
+              <div className="mt-6 border-t border-ink-100 pt-5">
+                <div className="mb-3 flex items-start gap-2 text-xs text-ink-600">
+                  <FlaskConical size={15} className="mt-0.5 shrink-0 text-[#8a6a0a]" />
+                  <span>
+                    {tr(
+                      `Ingin mencoba lebih dulu? Masuk dengan akun Google untuk mendapat organisasi demo pribadi berisi data contoh. Demo berlaku ${DEMO_DAYS} hari, lalu dihapus otomatis.`,
+                      `Want to try it first? Sign in with Google to get a private demo organisation with sample data. The demo lasts ${DEMO_DAYS} days and is then deleted automatically.`,
+                    )}
+                  </span>
+                </div>
+                {googleReady && (
+                  <form
+                    action={async () => {
+                      "use server";
+                      await signIn("google", { redirectTo: "/beranda" });
+                    }}
+                  >
+                    <button className="btn-secondary w-full">
+                      <GoogleIcon /> {tr("Coba demo dengan akun Google", "Try the demo with Google")}
+                    </button>
+                  </form>
+                )}
+                {oneTap && <GoogleOneTap clientId={oneTap} />}
+              </div>
+            )}
 
             <div className="mt-7 space-y-2.5 border-t border-ink-100 pt-5 text-xs text-ink-500">
               <div className="flex items-start gap-2">
                 <Fingerprint size={14} className="mt-0.5 shrink-0 text-brand-600" />
-                {tr("Satu akun untuk satu orang. Tampilan menu mengikuti peran yang ditetapkan admin.", "One account per person. The menu shown follows the role assigned by the admin.")}
+                {tr("Akun dibuat oleh administrator organisasi Anda dan dikirim lewat undangan surel. Menu mengikuti peran Anda.", "Accounts are created by your organisation administrator and sent by email invitation. The menu follows your role.")}
               </div>
               <div className="flex items-start gap-2">
                 <Lock size={14} className="mt-0.5 shrink-0 text-brand-600" />

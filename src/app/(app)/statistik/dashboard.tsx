@@ -53,7 +53,7 @@ function heatColor(v: number, max: number) {
   return { bg: "#e0656a", fg: "#ffffff" };
 }
 
-export function StatsDashboard({ stats, periodLabel, areaName, canExport, preparedBy }: { stats: SerializedStats; periodLabel: string; areaName: string | null; canExport: boolean; preparedBy: string }) {
+export function StatsDashboard({ stats, periodLabel, areaName, canExport, preparedBy, orgName, orgLogoUrl }: { stats: SerializedStats; periodLabel: string; areaName: string | null; canExport: boolean; preparedBy: string; orgName: string; orgLogoUrl: string | null }) {
   const tr = useTr();
   const lang = useLang();
   const L = labels(lang);
@@ -82,7 +82,7 @@ export function StatsDashboard({ stats, periodLabel, areaName, canExport, prepar
     setBusy(kind);
     try {
       const mod = await import("./export");
-      const ctx = { stats, periodLabel, areaName, preparedBy, images: images(), lang, tr };
+      const ctx = { stats, periodLabel, areaName, preparedBy, orgName, orgLogoUrl, images: images(), lang, tr };
       if (kind === "pdf") await mod.exportPdf(ctx);
       if (kind === "pptx") await mod.exportPptx(ctx);
       if (kind === "csv") mod.exportCsv(ctx);
@@ -126,7 +126,7 @@ export function StatsDashboard({ stats, periodLabel, areaName, canExport, prepar
 
       <div className="print-only mb-4">
         <div className="text-lg font-bold">{tr("Statistik PEDULI", "PEDULI statistics")} - {periodLabel}{areaName ? ` - ${areaName}` : ""}</div>
-        <div className="text-xs text-ink-500">{tr(`Disusun oleh ${preparedBy}, PT. Garuda Yamato Steel. Developed by Nusa Safety.`, `Prepared by ${preparedBy}, PT. Garuda Yamato Steel. Developed by Nusa Safety.`)}</div>
+        <div className="text-xs text-ink-500">{tr(`Disusun oleh ${preparedBy}, ${orgName}. Developed by Nusa Safety.`, `Prepared by ${preparedBy}, ${orgName}. Developed by Nusa Safety.`)}</div>
       </div>
 
       {/* KPI utama */}

@@ -12,9 +12,9 @@ import { getTr } from "@/lib/i18n-server";
 export async function redeemAction(rewardId: string): Promise<{ ok: boolean; message: string }> {
   const user = await requireUser(["PENGAWAS", "SUPERINTENDENT", "MANAGER", "DIREKSI"]);
   const { tr } = await getTr();
-  const settings = await getSettings();
+  const settings = await getSettings(user.orgId);
   if (!isEligible(user.role, settings)) return { ok: false, message: tr("Peran Anda tidak termasuk penerima poin sesuai pengaturan program.", "Your role is not eligible for points under the program settings.") };
-  const reward = await db.reward.findUnique({ where: { id: rewardId } });
+  const reward = await db.reward.findFirst({ where: { id: rewardId, organizationId: user.orgId } });
   if (!reward || !reward.active) return { ok: false, message: tr("Hadiah tidak tersedia.", "This reward is not available.") };
   if (reward.stock <= 0) return { ok: false, message: tr("Stok hadiah habis.", "This reward is out of stock.") };
 
@@ -29,14 +29,14 @@ export async function redeemAction(rewardId: string): Promise<{ ok: boolean; mes
       if (balance < reward.pointsCost) throw new Error(tr(`Poin belum cukup. Saldo ${balance}, dibutuhkan ${reward.pointsCost}.`, `Not enough points. Balance ${balance}, required ${reward.pointsCost}.`));
       const stock = await tx.reward.updateMany({ where: { id: rewardId, active: true, stock: { gt: 0 } }, data: { stock: { decrement: 1 } } });
       if (stock.count !== 1) throw new Error(tr("Stok hadiah habis.", "This reward is out of stock."));
-      await tx.redemption.create({ data: { userId: user.id, rewardId, pointsCost: reward.pointsCost } });
+      await tx.redemption.create({ data: { organizationId: user.orgId, userId: user.id, rewardId, pointsCost: reward.pointsCost } });
       // Catatan disimpan dalam bahasa Indonesia; tampilannya diterjemahkan oleh ledgerNote()
-      await tx.pointLedger.create({ data: { userId: user.id, type: "PENUKARAN", points: -reward.pointsCost, note: `Penukaran ${reward.name}` } });
+      await tx.pointLedger.create({ data: { organizationId: user.orgId, userId: user.id, type: "PENUKARAN", points: -reward.pointsCost, note: `Penukaran ${reward.name}` } });
     });
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : tr("Penukaran gagal.", "Redemption failed.") };
   }
-  const admins = await db.user.findMany({ where: { role: "ADMIN", status: "ACTIVE" }, select: { id: true } });
+  const admins = await db.user.findMany({ where: { organizationId: user.orgId, role: "ADMIN", status: "ACTIVE" }, select: { id: true } });
   await notify(
     "ADMINISTRASI",
     admins.map((a) => a.id),
@@ -44,7 +44,7 @@ export async function redeemAction(rewardId: string): Promise<{ ok: boolean; mes
     bi(`${user.name} menukar ${reward.pointsCost} poin.`, `${user.name} redeemed ${reward.pointsCost} points.`),
     "/admin/penukaran",
   );
-  await audit(user.id, "PENUKARAN_DIAJUKAN", "Reward", rewardId, { points: reward.pointsCost });
+  await audit({ orgId: user.orgId, actorId: user.id }, "PENUKARAN_DIAJUKAN", "Reward", rewardId, { points: reward.pointsCost });
   revalidatePath("/poin");
   return { ok: true, message: tr(`Penukaran ${reward.name} diajukan. Tim pengelola akan memproses.`, `Redemption of ${reward.name} submitted. The program team will process it.`) };
 }

@@ -1,13 +1,16 @@
 /**
- * Akun dan area contoh untuk mode demo. Dipakai oleh seed dan oleh login demo,
- * sehingga tombol "Mode demo" langsung berfungsi di database yang masih kosong.
+ * Organisasi dan akun contoh untuk mode demo. Siapa pun yang mencoba PEDULI dengan akun Google mendapat
+ * organisasi demo sendiri berisi area, akun peran contoh, dan katalog hadiah; organisasi itu dihapus otomatis
+ * setelah DEMO_DAYS hari (src/app/api/cron/pengingat). Dipakai juga oleh seed pengembangan.
  * Tidak mengimpor klien basis data aplikasi agar bisa dipakai dari skrip seed.
  */
 import type { PrismaClient } from "@prisma/client";
 
 export const DEMO_DOMAIN = "@demo.peduli.local";
+/** Masa berlaku organisasi demo */
+export const DEMO_DAYS = 14;
 
-/** Area contoh (koordinat kawasan industri Cilegon, Banten; sesuaikan di menu Area kerja) */
+/** Area contoh (koordinat kawasan industri contoh; sesuaikan di menu Area kerja) */
 export const SAMPLE_AREAS = [
   { code: "PRD", name: "Produksi", lat: -5.9955, lng: 106.0152, radiusM: 400 },
   { code: "GDG", name: "Gudang", lat: -5.9968, lng: 106.0178, radiusM: 300 },
@@ -26,9 +29,9 @@ const SPECS: Spec[] = [
   { key: "manager2", name: "Sri Lestari", role: "MANAGER", jabatan: "Manager Gudang dan Logistik", departemen: "Supply Chain", area: "GDG" },
   { key: "superintendent", name: "Agus Prasetyo", role: "SUPERINTENDENT", jabatan: "Superintendent Produksi", departemen: "Produksi", area: "PRD", atasan: "manager" },
   { key: "superintendent2", name: "Dewi Anggraini", role: "SUPERINTENDENT", jabatan: "Superintendent Gudang", departemen: "Supply Chain", area: "GDG", atasan: "manager2" },
-  { key: "pengawas", name: "Rizky Firmansyah", role: "PENGAWAS", jabatan: "Pengawas Shift A", departemen: "Produksi", area: "PRD", atasan: "superintendent", nik: "GYS-0101" },
-  { key: "pengawas2", name: "Yuni Astuti", role: "PENGAWAS", jabatan: "Pengawas Gudang", departemen: "Supply Chain", area: "GDG", atasan: "superintendent2", nik: "GYS-0102" },
-  { key: "pengawas3", name: "Dani Kurniawan", role: "PENGAWAS", jabatan: "Pengawas Utilitas", departemen: "Utilitas", area: "UTL", atasan: "superintendent", nik: "GYS-0103" },
+  { key: "pengawas", name: "Rizky Firmansyah", role: "PENGAWAS", jabatan: "Pengawas Shift A", departemen: "Produksi", area: "PRD", atasan: "superintendent", nik: "PDL-0101" },
+  { key: "pengawas2", name: "Yuni Astuti", role: "PENGAWAS", jabatan: "Pengawas Gudang", departemen: "Supply Chain", area: "GDG", atasan: "superintendent2", nik: "PDL-0102" },
+  { key: "pengawas3", name: "Dani Kurniawan", role: "PENGAWAS", jabatan: "Pengawas Utilitas", departemen: "Utilitas", area: "UTL", atasan: "superintendent", nik: "PDL-0103" },
 ];
 
 /** Manager pengelola tiap area contoh */
@@ -41,30 +44,33 @@ export const SAMPLE_REWARDS = [
   { name: "Voucher belanja", description: "Senilai Rp100.000", pointsCost: 60, stock: 30, tier: "MENENGAH", icon: "voucher" },
 ];
 
-/** Katalog reward contoh, hanya diisi bila katalog masih kosong */
-export async function ensureSampleRewards(client: PrismaClient) {
-  if ((await client.reward.count()) === 0) await client.reward.createMany({ data: SAMPLE_REWARDS });
+/** Katalog reward contoh untuk satu organisasi, hanya diisi bila katalognya masih kosong */
+export async function ensureSampleRewards(client: PrismaClient, organizationId: string) {
+  if ((await client.reward.count({ where: { organizationId } })) === 0) await client.reward.createMany({ data: SAMPLE_REWARDS.map((r) => ({ ...r, organizationId })) });
 }
 
 export type DemoUser = { id: string; role: string; atasanId: string | null };
 
+/** Alamat surel akun peran contoh; akhiran membedakan organisasi demo satu dengan lainnya */
+export const demoEmail = (key: string, suffix = "") => `${key}${suffix}${DEMO_DOMAIN}`;
+
 /**
- * Memastikan area contoh dan akun demo ada.
- * overwrite=false (login demo): hanya membuat yang belum ada, tidak mengubah data yang sudah diatur admin.
- * overwrite=true (seed): menyelaraskan peran, atasan, dan manager area dengan data contoh.
+ * Memastikan area contoh dan akun peran contoh ada di satu organisasi.
+ * overwrite=false: hanya membuat yang belum ada. overwrite=true (seed): menyelaraskan peran, atasan, dan manager area.
  */
-export async function ensureDemoAccounts(client: PrismaClient, opts: { overwrite?: boolean } = {}) {
+export async function ensureDemoAccounts(client: PrismaClient, organizationId: string, opts: { overwrite?: boolean; suffix?: string } = {}) {
   const overwrite = !!opts.overwrite;
+  const suffix = opts.suffix ?? "";
   const areaIds: Record<string, string> = {};
-  const existingAreas = await client.area.findMany({ where: { code: { in: SAMPLE_AREAS.map((a) => a.code) } } });
+  const existingAreas = await client.area.findMany({ where: { organizationId, code: { in: SAMPLE_AREAS.map((a) => a.code) } } });
   for (const a of SAMPLE_AREAS) {
     const found = existingAreas.find((x) => x.code === a.code);
-    areaIds[a.code] = found ? found.id : (await client.area.upsert({ where: { code: a.code }, create: { ...a }, update: {} })).id;
+    areaIds[a.code] = found ? found.id : (await client.area.upsert({ where: { organizationId_code: { organizationId, code: a.code } }, create: { ...a, organizationId }, update: {} })).id;
   }
 
   const users: Record<string, DemoUser> = {};
   for (const s of SPECS) {
-    const email = `${s.key}${DEMO_DOMAIN}`;
+    const email = demoEmail(s.key, suffix);
     const data = {
       name: s.name,
       role: s.role,
@@ -77,9 +83,7 @@ export async function ensureDemoAccounts(client: PrismaClient, opts: { overwrite
     const existing = await client.user.findUnique({ where: { email }, select: { id: true, role: true, atasanId: true } });
     let u: DemoUser;
     if (!existing) {
-      // NIK hanya dipakai bila belum dimiliki pengguna lain
-      const nikFree = s.nik ? !(await client.user.findFirst({ where: { nik: s.nik }, select: { id: true } })) : false;
-      u = await client.user.create({ data: { email, emailVerified: new Date(), ...data, nik: nikFree ? s.nik : null }, select: { id: true, role: true, atasanId: true } });
+      u = await client.user.create({ data: { organizationId, email, emailVerified: new Date(), ...data, nik: s.nik ?? null }, select: { id: true, role: true, atasanId: true } });
     } else if (overwrite) {
       u = await client.user.update({ where: { email }, data, select: { id: true, role: true, atasanId: true } });
     } else {
@@ -94,4 +98,25 @@ export async function ensureDemoAccounts(client: PrismaClient, opts: { overwrite
     else await client.area.updateMany({ where: { id: areaIds[code], managerId: null }, data: { managerId } });
   }
   return { users, areaIds };
+}
+
+/** Akun peran contoh yang dapat dicoba bergantian di organisasi demo, berurutan sesuai SPECS */
+export const DEMO_PERSONAS = SPECS.map((s) => ({ key: s.key, name: s.name, role: s.role, jabatan: s.jabatan }));
+
+/**
+ * Organisasi demo baru untuk seseorang yang masuk dengan Google. Pemiliknya menjadi Admin organisasi itu,
+ * ditemani akun peran contoh agar seluruh alur (lapor, verifikasi, keputusan, perbaikan) dapat dicoba.
+ */
+export async function createDemoOrganization(client: PrismaClient, owner: { email: string; name?: string | null; image?: string | null }) {
+  const first = (owner.name ?? owner.email.split("@")[0]).split(/\s+/)[0];
+  const org = await client.organization.create({
+    data: { name: `Demo ${first}`.slice(0, 80), isDemo: true, demoExpiresAt: new Date(Date.now() + DEMO_DAYS * 86400_000), contactEmail: owner.email },
+  });
+  const suffix = `.${org.id.slice(-8)}`;
+  await ensureDemoAccounts(client, org.id, { suffix });
+  await ensureSampleRewards(client, org.id);
+  const user = await client.user.create({
+    data: { organizationId: org.id, email: owner.email, name: owner.name ?? null, image: owner.image ?? null, emailVerified: new Date(), role: "ADMIN", status: "ACTIVE", jabatan: "Pengelola program (demo)", departemen: "HSE" },
+  });
+  return { org, user };
 }

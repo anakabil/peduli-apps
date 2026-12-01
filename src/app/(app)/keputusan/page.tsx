@@ -25,9 +25,9 @@ function SectionHeading({ children, count, className = "", lang = "id" }: { chil
 export default async function KeputusanPage() {
   const user = await requireUser(["MANAGER", "ADMIN"]);
   const { lang, tr } = await getTr();
-  const settings = await getSettings();
+  const settings = await getSettings(user.orgId);
   const reports = await db.report.findMany({
-    where: { status: "MENUNGGU_KEPUTUSAN", ...(user.role === "MANAGER" && settings.managerPeerReview ? { reporterId: { not: user.id } } : {}) },
+    where: { organizationId: user.orgId, status: "MENUNGGU_KEPUTUSAN", ...(user.role === "MANAGER" && settings.managerPeerReview ? { reporterId: { not: user.id } } : {}) },
     orderBy: [{ escalated: "desc" }, { createdAt: "asc" }],
     include: { area: { select: { name: true, managerId: true } }, reporter: { select: { name: true, role: true } }, photos: { select: { id: true }, take: 1 } },
   });

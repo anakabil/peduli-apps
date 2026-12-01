@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
-import { APP_NAME, APP_TAGLINE, COMPANY_NAME } from "@/lib/constants";
+import { APP_NAME, APP_TAGLINE } from "@/lib/constants";
 import { PwaProvider } from "@/components/pwa/pwa-provider";
 import { LangProvider } from "@/components/i18n/lang-provider";
 import { getLang } from "@/lib/i18n-server";
@@ -16,8 +16,8 @@ const jakarta = Plus_Jakarta_Sans({
 export async function generateMetadata(): Promise<Metadata> {
   const lang = await getLang();
   return {
-  title: { default: `${APP_NAME} - ${COMPANY_NAME}`, template: `%s | ${APP_NAME}` },
-  description: lang === "en" ? `Hazard Reporting and Control. Hazard reporting application of ${COMPANY_NAME}.` : `${APP_TAGLINE}. Aplikasi pelaporan bahaya ${COMPANY_NAME}.`,
+  title: { default: APP_NAME, template: `%s | ${APP_NAME}` },
+  description: lang === "en" ? "Hazard Reporting and Control. A hazard reporting service for organisations by Nusa Safety." : `${APP_TAGLINE}. Layanan pelaporan bahaya untuk organisasi oleh Nusa Safety.`,
   applicationName: APP_NAME,
   manifest: "/manifest.webmanifest",
   icons: {

@@ -1,10 +1,11 @@
 import { db } from "./db";
 import { DEFAULT_SETTINGS, type AppSettings } from "./constants";
 
-const KEY = "alur";
+/** Pengaturan alur disimpan per organisasi */
+const keyFor = (organizationId: string) => `alur:${organizationId}`;
 
-export async function getSettings(): Promise<AppSettings> {
-  const row = await db.setting.findUnique({ where: { key: KEY } });
+export async function getSettings(organizationId: string): Promise<AppSettings> {
+  const row = await db.setting.findUnique({ where: { key: keyFor(organizationId) } });
   if (!row) return DEFAULT_SETTINGS;
   try {
     const parsed = JSON.parse(row.value) as Partial<AppSettings>;
@@ -21,10 +22,11 @@ export async function getSettings(): Promise<AppSettings> {
   }
 }
 
-export async function saveSettings(value: AppSettings, updatedBy?: string) {
+export async function saveSettings(organizationId: string, value: AppSettings, updatedBy?: string) {
+  const key = keyFor(organizationId);
   await db.setting.upsert({
-    where: { key: KEY },
-    create: { key: KEY, value: JSON.stringify(value), updatedBy },
+    where: { key },
+    create: { key, value: JSON.stringify(value), updatedBy },
     update: { value: JSON.stringify(value), updatedBy },
   });
 }

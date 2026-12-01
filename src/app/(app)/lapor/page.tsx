@@ -15,9 +15,9 @@ export default async function LaporPage() {
   const { lang, tr } = await getTr();
   const L = labels(lang);
   const [areas, personnel] = await Promise.all([
-    db.area.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true, lat: true, lng: true, radiusM: true } }),
+    db.area.findMany({ where: { organizationId: user.orgId, active: true }, orderBy: { name: "asc" }, select: { id: true, name: true, lat: true, lng: true, radiusM: true } }),
     // Personel yang dapat diusulkan sebagai penanggung jawab perbaikan
-    db.user.findMany({ where: { status: "ACTIVE", role: { in: ["MANAGER", "SUPERINTENDENT", "PENGAWAS"] } }, select: { id: true, name: true, jabatan: true }, orderBy: { name: "asc" } }),
+    db.user.findMany({ where: { organizationId: user.orgId, status: "ACTIVE", role: { in: ["MANAGER", "SUPERINTENDENT", "PENGAWAS"] } }, select: { id: true, name: true, jabatan: true }, orderBy: { name: "asc" } }),
   ]);
   const path = user.role === "PENGAWAS" ? "A" : "B";
   const roleLabel = L.ROLE_LABEL[user.role as Role];

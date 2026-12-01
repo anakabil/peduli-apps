@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowDown, MapPin, Clock, User, Zap, AlertTriangle, ExternalLink, Award, Printer } from "lucide-react";
-import { requireUser } from "@/lib/session";
+import { requireUser, getCurrentUser } from "@/lib/session";
 import { db } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
 import { reportScope, canVerify, canDecide, canProgress, canClose } from "@/lib/workflow";
@@ -16,7 +16,8 @@ import { getTr } from "@/lib/i18n-server";
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { tr } = await getTr();
-  const r = await db.report.findUnique({ where: { id }, select: { number: true } });
+  const user = await getCurrentUser();
+  const r = user ? await db.report.findFirst({ where: { id, organizationId: user.orgId }, select: { number: true } }) : null;
   return { title: r ? tr(`Laporan ${r.number}`, `Report ${r.number}`) : tr("Laporan", "Report") };
 }
 
@@ -40,7 +41,7 @@ export default async function ReportDetailPage({ params }: { params: Promise<{ i
     },
   });
   if (!report) notFound();
-  const settings = await getSettings();
+  const settings = await getSettings(user.orgId);
 
   const showVerify = await canVerify(user, report);
   const showDecide = canDecide(user, report, settings.managerPeerReview);
@@ -48,7 +49,7 @@ export default async function ReportDetailPage({ params }: { params: Promise<{ i
   const showClose = canClose(user, report);
   const showResubmit = report.status === "PERLU_REVISI" && report.reporterId === user.id;
   const candidates = showDecide
-    ? await db.user.findMany({ where: { status: "ACTIVE", role: { in: ["MANAGER", "SUPERINTENDENT", "PENGAWAS"] } }, select: { id: true, name: true, role: true, jabatan: true }, orderBy: { name: "asc" } })
+    ? await db.user.findMany({ where: { organizationId: user.orgId, status: "ACTIVE", role: { in: ["MANAGER", "SUPERINTENDENT", "PENGAWAS"] } }, select: { id: true, name: true, role: true, jabatan: true }, orderBy: { name: "asc" } })
     : [];
   // Usulan pelapor didahulukan; bila tidak ada, Manager area (bila diaktifkan di pengaturan)
   const defaultPic = report.proposedPicId ?? (settings.picByArea && report.area?.managerId ? report.area.managerId : null);

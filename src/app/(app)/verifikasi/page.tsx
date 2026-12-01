@@ -17,7 +17,7 @@ export default async function VerifikasiPage() {
   const { tr } = await getTr();
   const where = user.role === "ADMIN" ? { status: "MENUNGGU_VERIFIKASI" } : verifiableWhere(user);
   const reports = await db.report.findMany({
-    where,
+    where: { AND: [{ organizationId: user.orgId }, where] },
     orderBy: [{ escalated: "desc" }, { createdAt: "asc" }],
     include: { area: { select: { name: true } }, reporter: { select: { name: true, role: true } }, photos: { select: { id: true }, take: 1 } },
   });

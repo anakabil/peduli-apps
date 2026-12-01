@@ -1,4 +1,4 @@
-/* Uji alur ujung ke ujung PEDULI Apps dengan akun demo. Jalankan: node tests/e2e.mjs (server dev di :3000) */
+/* Uji alur ujung ke ujung PEDULI Apps dengan akun peran organisasi contoh (prisma/seed.ts). Jalankan: node tests/e2e.mjs (server di :3000) */
 import { chromium } from "playwright";
 import fs from "node:fs";
 import path from "node:path";
@@ -18,15 +18,18 @@ page.on("console", (m) => { if (m.type() === "error" && !/favicon|404/.test(m.te
 page.on("response", (r) => { if (r.status() >= 500) errors.push(`HTTP ${r.status()} ${r.url()}`); });
 const ok = (cond, msg) => { if (!cond) throw new Error("GAGAL: " + msg); console.log("OK  ", msg); };
 
-async function login(label, nth = 0) {
+const PASSWORD = process.env.SEED_PASSWORD || "PeduliUji2026";
+const EMAIL = { Pengawas: "pengawas", Superintendent: "superintendent", Manager: "manager", Admin: "admin", Direksi: "direksi" };
+/** Masuk dengan surel dan kata sandi akun peran contoh (organisasi contoh dari prisma/seed.ts) */
+async function login(label) {
   await page.goto(`${BASE}/masuk`, { waitUntil: "networkidle" });
-  if (!(await page.locator('button:has-text("Mode demo")').count())) {
+  await page.fill('input[name="email"]', `${EMAIL[label]}@demo.peduli.local`);
+  await page.fill('input[name="password"]', PASSWORD);
+  await page.getByRole("button", { name: "Masuk", exact: true }).click();
+  await page.waitForURL(/beranda/, { timeout: 30000 }).catch(async () => {
     await page.screenshot({ path: `${S}/e2e-gagal-masuk.png`, fullPage: true });
-    throw new Error(`Mode demo tidak tersedia di ${page.url()}: ${(await page.textContent("body")).slice(0, 300)}`);
-  }
-  await page.getByText("Mode demo").click();
-  await page.locator(`button:has-text("${label}")`).nth(nth).click();
-  await page.waitForURL(/beranda/, { timeout: 30000 });
+    throw new Error(`Gagal masuk sebagai ${label}: ${page.url()}`);
+  });
 }
 async function logout() {
   await page.goto(`${BASE}/profil`);
@@ -73,7 +76,7 @@ await page.screenshot({ path: `${S}/e2e-02-detail-baru.png`, fullPage: true });
 await logout();
 
 // 2. Superintendent memverifikasi valid
-await login("Superintendent", 0);
+await login("Superintendent");
 await page.goto(`${BASE}/verifikasi`, { waitUntil: "networkidle" });
 ok(await page.getByText(number).count(), "Laporan muncul di antrean verifikasi Superintendent");
 await page.goto(reportUrl, { waitUntil: "networkidle" });
@@ -87,7 +90,7 @@ await page.screenshot({ path: `${S}/e2e-03-verifikasi.png`, fullPage: true });
 await logout();
 
 // 3. Manager memutuskan setuju
-await login("Manager", 0);
+await login("Manager");
 await page.goto(`${BASE}/admin/akuntabilitas`, { waitUntil: "networkidle" });
 ok(await page.getByText("Penanggung jawab per area").count() && await page.getByText("Produksi").count(), "Manager dapat membuka matriks akuntabilitas per area");
 await page.screenshot({ path: `${S}/e2e-akuntabilitas.png`, fullPage: true });

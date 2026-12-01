@@ -24,7 +24,7 @@ function SectionHeading({ children, count, className = "", lang = "id" }: { chil
 export default async function TindakLanjutPage() {
   const user = await requireUser(["MANAGER", "SUPERINTENDENT", "PENGAWAS", "ADMIN"]);
   const { lang, tr } = await getTr();
-  const base = { status: { in: ["DALAM_PERBAIKAN", "MENUNGGU_PENUTUPAN"] } };
+  const base = { organizationId: user.orgId, status: { in: ["DALAM_PERBAIKAN", "MENUNGGU_PENUTUPAN"] } };
   const where = user.role === "ADMIN" || user.role === "MANAGER" ? base : { ...base, OR: [{ picId: user.id }, { verifierId: user.id }, { reporterId: user.id }] };
   const reports = await db.report.findMany({
     where,

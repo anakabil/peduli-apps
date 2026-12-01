@@ -33,6 +33,7 @@ COPY --from=build --chown=peduli:peduli /app/.next/static ./.next/static
 COPY --from=build --chown=peduli:peduli /app/public ./public
 COPY --from=build --chown=peduli:peduli /app/prisma ./prisma
 COPY --from=build --chown=peduli:peduli /app/scripts/migrate.mjs ./scripts/migrate.mjs
+COPY --from=build --chown=peduli:peduli /app/scripts/create-admin.mjs ./scripts/create-admin.mjs
 # CLI Prisma lengkap di folder terpisah untuk `migrate deploy` saat start
 COPY --from=prisma-cli /opt/prisma-cli /opt/prisma-cli
 ENV PRISMA_CLI=/opt/prisma-cli/node_modules/prisma/build/index.js

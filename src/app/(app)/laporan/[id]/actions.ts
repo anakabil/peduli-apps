@@ -33,7 +33,7 @@ export async function verifyAction(reportId: string, fd: FormData): Promise<Acti
   const note = String(fd.get("note") ?? "");
   const reasonRaw = String(fd.get("rejectReason") ?? "");
   if (reasonRaw && !(REJECT_REASONS as readonly string[]).includes(reasonRaw)) return { ok: false, error: tr("Alasan penolakan tidak valid.", "Invalid rejection reason.") };
-  const r = await run(() => verifyReport(user.id, reportId, result as "VALID" | "REVISI" | "TOLAK", note, (reasonRaw || undefined) as RejectReason | undefined));
+  const r = await run(() => verifyReport(user.orgId, user.id, reportId, result as "VALID" | "REVISI" | "TOLAK", note, (reasonRaw || undefined) as RejectReason | undefined));
   revalidatePath(`/laporan/${reportId}`);
   revalidatePath("/verifikasi");
   return r;
@@ -51,7 +51,7 @@ export async function decideAction(reportId: string, fd: FormData): Promise<Acti
   const targetRaw = String(fd.get("targetDate") ?? "");
   if (targetRaw && !/^\d{4}-\d{2}-\d{2}$/.test(targetRaw)) return { ok: false, error: tr("Format tanggal target tidak valid.", "Invalid target date format.") };
   const r = await run(() =>
-    decideReport(user.id, reportId, {
+    decideReport(user.orgId, user.id, reportId, {
       result: result as "SETUJU" | "TOLAK",
       note: String(fd.get("note") ?? ""),
       picId: String(fd.get("picId") ?? "") || null,
@@ -84,7 +84,7 @@ export async function progressAction(reportId: string, fd: FormData): Promise<Ac
     photo = { mime: f.type, data, thumb: await makeThumb(data) };
   }
   if (!note) return { ok: false, error: tr("Catatan progres wajib diisi.", "A progress note is required.") };
-  const r = await run(() => updateProgress(user.id, reportId, pct, note, done, photo));
+  const r = await run(() => updateProgress(user.orgId, user.id, reportId, pct, note, done, photo));
   revalidatePath(`/laporan/${reportId}`);
   revalidatePath("/tindak-lanjut");
   return r;
@@ -95,7 +95,7 @@ export async function closeAction(reportId: string, fd: FormData): Promise<Actio
   const accepted = fd.get("accepted") === "true";
   const note = String(fd.get("note") ?? "").trim();
   const suggestionApplied = fd.get("suggestionApplied") === "on";
-  const r = await run(() => closeReport(user.id, reportId, accepted, note, suggestionApplied));
+  const r = await run(() => closeReport(user.orgId, user.id, reportId, accepted, note, suggestionApplied));
   revalidatePath(`/laporan/${reportId}`);
   return r;
 }
@@ -109,7 +109,7 @@ export async function resubmitAction(reportId: string, fd: FormData): Promise<Ac
   const description = String(fd.get("description") ?? "").trim();
   if (description.length < 10) return { ok: false, error: tr("Uraian minimal 10 karakter.", "Description must be at least 10 characters.") };
   const r = await run(() =>
-    resubmitReport(user.id, reportId, {
+    resubmitReport(user.orgId, user.id, reportId, {
       category,
       riskLevel,
       description,
@@ -125,8 +125,10 @@ export async function resubmitAction(reportId: string, fd: FormData): Promise<Ac
 export async function auditSampleAction(reportId: string, note: string): Promise<ActionResult> {
   const user = await requireUser(["ADMIN"]);
   const { tr } = await getTr();
+  const found = await db.report.findFirst({ where: { id: reportId, organizationId: user.orgId }, select: { id: true } });
+  if (!found) return { ok: false, error: tr("Laporan tidak ditemukan.", "Report not found.") };
   await db.report.update({ where: { id: reportId }, data: { auditSampled: true, events: { create: { type: "AUDIT", actorId: user.id, note: note || "Audit acak oleh tim pengelola" } } } });
-  await audit(user.id, "AUDIT_ACAK", "Report", reportId, { note });
+  await audit({ orgId: user.orgId, actorId: user.id }, "AUDIT_ACAK", "Report", reportId, { note });
   revalidatePath(`/laporan/${reportId}`);
   return { ok: true, message: tr("Laporan ditandai telah diaudit.", "Report marked as audited.") };
 }

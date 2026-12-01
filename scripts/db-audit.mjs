@@ -22,8 +22,11 @@ if (!url) {
 const db = new PrismaClient({ datasourceUrl: url });
 
 const CHECKS = [
-  ["Nomor laporan ganda", `SELECT number AS ref, count(*)::int AS n FROM "Report" GROUP BY number HAVING count(*) > 1`],
-  ["Pencacah nomor di bawah urutan terpakai", `SELECT 'report:' || substr(number, 5, 6) AS ref, max(substr(number, 12)::int) AS n FROM "Report" r GROUP BY 1 HAVING max(substr(number, 12)::int) > coalesce((SELECT value FROM "Counter" c WHERE c.key = 'report:' || substr(max(r.number), 5, 6)), 0)`],
+  ["Nomor laporan ganda dalam satu organisasi", `SELECT "organizationId" || ':' || number AS ref, count(*)::int AS n FROM "Report" GROUP BY "organizationId", number HAVING count(*) > 1`],
+  ["Pencacah nomor di bawah urutan terpakai", `SELECT 'report:' || "organizationId" || ':' || substr(number, 5, 6) AS ref, max(substr(number, 12)::int) AS n FROM "Report" r GROUP BY "organizationId", substr(number, 5, 6) HAVING max(substr(number, 12)::int) > coalesce((SELECT value FROM "Counter" c WHERE c.key = 'report:' || r."organizationId" || ':' || substr(max(r.number), 5, 6)), 0)`],
+  ["Data lintas organisasi: area laporan milik organisasi lain", `SELECT r.number AS ref FROM "Report" r JOIN "Area" a ON a.id = r."areaId" WHERE a."organizationId" <> r."organizationId"`],
+  ["Data lintas organisasi: atasan dari organisasi lain", `SELECT u.email AS ref FROM "User" u JOIN "User" s ON s.id = u."atasanId" WHERE s."organizationId" <> u."organizationId"`],
+  ["Data lintas organisasi: poin di organisasi lain dari laporannya", `SELECT p.id AS ref FROM "PointLedger" p JOIN "Report" r ON r.id = p."reportId" WHERE r."organizationId" <> p."organizationId"`],
   ["Laporan tanpa event DIBUAT", `SELECT r.number AS ref FROM "Report" r WHERE NOT EXISTS (SELECT 1 FROM "ReportEvent" e WHERE e."reportId" = r.id AND e.type = 'DIBUAT')`],
   ["Status akhir event tidak sama dengan status laporan", `SELECT r.number AS ref, r.status, e."toStatus" FROM "Report" r JOIN LATERAL (SELECT "toStatus" FROM "ReportEvent" WHERE "reportId" = r.id AND "toStatus" IS NOT NULL AND type NOT IN ('PENGINGAT','AUDIT','DIESKALASI') ORDER BY "createdAt" DESC, id DESC LIMIT 1) e ON true WHERE e."toStatus" <> r.status`],
   ["Laporan tanpa foto", `SELECT r.number AS ref FROM "Report" r WHERE NOT EXISTS (SELECT 1 FROM "Photo" p WHERE p."reportId" = r.id AND p.kind = 'LAPORAN')`],
@@ -49,7 +52,7 @@ const CHECKS = [
   ["Pengawas aktif dengan atasan bukan Superintendent aktif", `SELECT u.email AS ref FROM "User" u LEFT JOIN "User" a ON a.id = u."atasanId" WHERE u.status = 'ACTIVE' AND u.role = 'PENGAWAS' AND u."atasanId" IS NOT NULL AND (a.role <> 'SUPERINTENDENT' OR a.status <> 'ACTIVE')`],
   ["Manager area bukan Manager aktif", `SELECT ar.code AS ref FROM "Area" ar JOIN "User" u ON u.id = ar."managerId" WHERE u.role <> 'MANAGER' OR u.status <> 'ACTIVE'`],
   ["Email tidak dalam huruf kecil", `SELECT email AS ref FROM "User" WHERE email <> lower(email)`],
-  ["NIK ganda (tanpa memperhatikan huruf)", `SELECT upper(nik) AS ref, count(*)::int AS n FROM "User" WHERE nik IS NOT NULL GROUP BY upper(nik) HAVING count(*) > 1`],
+  ["NIK ganda dalam satu organisasi (tanpa memperhatikan huruf)", `SELECT "organizationId" || ':' || upper(nik) AS ref, count(*)::int AS n FROM "User" WHERE nik IS NOT NULL GROUP BY "organizationId", upper(nik) HAVING count(*) > 1`],
   ["Siklus atasan", `WITH RECURSIVE ch(start, cur, depth) AS (SELECT id, "atasanId", 1 FROM "User" WHERE "atasanId" IS NOT NULL UNION ALL SELECT ch.start, u."atasanId", ch.depth + 1 FROM ch JOIN "User" u ON u.id = ch.cur WHERE ch.cur IS NOT NULL AND ch.depth < 20) SELECT DISTINCT start AS ref FROM ch WHERE cur = start`],
   ["clientId ganda per laporan (tidak boleh terjadi)", `SELECT "clientId" AS ref, count(*)::int AS n FROM "Report" WHERE "clientId" IS NOT NULL GROUP BY "clientId" HAVING count(*) > 1`],
 ];

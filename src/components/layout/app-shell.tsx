@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { PeduliLogo, GysLogo, AboutButton } from "@/components/brand";
+import { PeduliLogo, OrgLogo, AboutButton } from "@/components/brand";
+import { TenantBanner } from "./tenant-banner";
 import { Sidebar, BottomNav, MobileHeader } from "./nav";
 import { OnlineBanner } from "@/components/pwa/online-banner";
 import { InstallPrompt } from "@/components/pwa/install-prompt";
@@ -33,13 +34,14 @@ export async function AppShell({ user, unread, children }: { user: CurrentUser; 
           <Sidebar role={role} />
         </nav>
         <div className="flex items-center gap-2.5 border-t border-ink-100 px-5 py-3.5">
-          <GysLogo size={26} className="rounded" />
-          <span className="truncate text-xs font-medium text-ink-600">PT. Garuda Yamato Steel</span>
+          <OrgLogo org={user.org} size={26} className="rounded" />
+          <span className="truncate text-xs font-medium text-ink-600">{user.org.name}</span>
         </div>
       </aside>
 
       {/* Konten */}
       <div className="flex min-h-dvh flex-1 flex-col min-w-0">
+        <TenantBanner user={user} />
         <OnlineBanner />
         <MobileHeader user={user} unread={unread} />
         <TopBar user={user} unread={unread} />

@@ -13,7 +13,7 @@ export async function generateMetadata() {
 
 export default async function PengaturanPage() {
   const user = await requireUser(["ADMIN", "MANAGER"]);
-  const settings = await getSettings();
+  const settings = await getSettings(user.orgId);
   const { tr } = await getTr();
   return (
     <div className="max-w-3xl">

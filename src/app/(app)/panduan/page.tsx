@@ -11,10 +11,10 @@ export async function generateMetadata() {
 }
 
 export default async function PanduanPage() {
-  await requireUser();
+  const user = await requireUser();
   const { lang, tr } = await getTr();
   const L = labels(lang);
-  const s = await getSettings();
+  const s = await getSettings(user.orgId);
   const steps = [
     {
       icon: BookOpen,

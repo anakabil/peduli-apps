@@ -23,6 +23,7 @@ export const authConfig = {
       const isPublic =
         pathname === "/" ||
         pathname.startsWith("/masuk") ||
+        pathname.startsWith("/akun/tautan") ||
         pathname.startsWith("/api/auth") ||
         pathname.startsWith("/api/cron") ||
         pathname.startsWith("/manifest") ||

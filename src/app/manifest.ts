@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "PEDULI Apps - PT. Garuda Yamato Steel",
+    name: "PEDULI Apps",
     short_name: "PEDULI",
     description: "Pelaporan Bahaya dan Upaya Pengendalian",
     start_url: "/beranda?source=pwa",

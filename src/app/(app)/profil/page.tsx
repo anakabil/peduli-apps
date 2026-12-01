@@ -22,7 +22,7 @@ export default async function ProfilPage() {
   const user = await requireUser();
   const { lang, tr } = await getTr();
   const L = labels(lang);
-  const settings = await getSettings();
+  const settings = await getSettings(user.orgId);
   const role = user.role as Role;
   const [balance, earned, logs] = await Promise.all([pointBalance(user.id), pointEarned(user.id), db.auditLog.findMany({ where: { actorId: user.id, action: { in: ["MASUK", "KELUAR"] } }, orderBy: { createdAt: "desc" }, take: 8 })]);
   const level = levelFor(earned, settings.levels, lang);

@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function DataUjiPage() {
   const user = await requireUser(["ADMIN"]);
   const { tr } = await getTr();
-  const p = await previewReset();
+  const p = await previewReset(user.orgId);
   const asDemo = !!user.email?.endsWith(DEMO_DOMAIN);
   return (
     <div className="max-w-3xl space-y-4">

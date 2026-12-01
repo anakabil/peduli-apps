@@ -84,7 +84,7 @@ function avg(xs: number[]) {
  * Statistik program untuk periode. Teks yang tampil ke pengguna (label bulan, umur tindak lanjut, area nonaktif)
  * mengikuti `opts.lang`; bawaan "id" karena fungsi ini dapat dipanggil di luar permintaan.
  */
-export async function computeStats(period: Period, opts: { areaId?: string | null; lang?: Lang } = {}) {
+export async function computeStats(orgId: string, period: Period, opts: { areaId?: string | null; lang?: Lang } = {}) {
   const lang: Lang = opts.lang ?? "id";
   const tr = makeTr(lang);
   const now = new Date();
@@ -96,14 +96,15 @@ export async function computeStats(period: Period, opts: { areaId?: string | nul
   const [rows, activeUsers, allAreas] = await Promise.all([
     db.report.findMany({
       where: {
+        organizationId: orgId,
         ...(opts.areaId ? { areaId: opts.areaId } : {}),
         // Laporan lama tetap ikut bila ditutup, diputuskan, atau diverifikasi di dalam jendela, atau masih terbuka
         OR: [{ createdAt: { gte: earliest } }, { closedAt: { gte: earliest } }, { decidedAt: { gte: earliest } }, { verifiedAt: { gte: earliest } }, { status: { in: OPEN_STATUSES } }],
       },
       select,
     }),
-    db.user.findMany({ where: { status: "ACTIVE", role: { in: ["PENGAWAS", "SUPERINTENDENT", "MANAGER", "DIREKSI"] } }, select: { id: true, name: true, role: true, areaId: true, departemen: true } }),
-    db.area.findMany({ select: { id: true, name: true, active: true }, orderBy: { name: "asc" } }),
+    db.user.findMany({ where: { organizationId: orgId, status: "ACTIVE", role: { in: ["PENGAWAS", "SUPERINTENDENT", "MANAGER", "DIREKSI"] } }, select: { id: true, name: true, role: true, areaId: true, departemen: true } }),
+    db.area.findMany({ where: { organizationId: orgId }, select: { id: true, name: true, active: true }, orderBy: { name: "asc" } }),
   ]);
 
   const inP = (d: Date | null | undefined, p: Period) => !!d && d >= p.from && d < p.to;

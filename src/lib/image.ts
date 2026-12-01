@@ -15,3 +15,12 @@ export async function normalizeRewardPhoto(data: Uint8Array): Promise<Uint8Array
   const buf = await sharp(data).rotate().resize({ width: 800, height: 800, fit: "inside", withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
   return new Uint8Array(buf);
 }
+
+/**
+ * Logo organisasi: diolah ulang menjadi PNG paling panjang 512 piksel, sehingga metadata (termasuk lokasi GPS)
+ * terbuang dan logo dapat dipakai langsung di ekspor PDF dan PowerPoint.
+ */
+export async function normalizeLogo(data: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
+  const buf = await sharp(data).rotate().resize({ width: 512, height: 512, fit: "inside", withoutEnlargement: true }).png({ compressionLevel: 9 }).toBuffer();
+  return new Uint8Array(buf);
+}

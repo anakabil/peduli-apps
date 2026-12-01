@@ -7,7 +7,6 @@ import type { Lang, Tr } from "@/lib/i18n";
 import { PageHeader } from "@/components/ui";
 import { StatsDashboard, type SerializedStats } from "./dashboard";
 import { PeriodPicker } from "./period-picker";
-import { COMPANY_NAME } from "@/lib/constants";
 
 export async function generateMetadata() {
   const { tr } = await getTr();
@@ -45,7 +44,7 @@ export default async function StatistikPage({ searchParams }: { searchParams: Pr
   const { lang, tr } = await getTr();
   const { period, label, mode } = parsePeriod(sp, lang, tr);
   const areaId = sp.area || null;
-  const [stats, areas] = await Promise.all([computeStats(period, { areaId, lang }), db.area.findMany({ where: { active: true }, select: { id: true, name: true }, orderBy: { name: "asc" } })]);
+  const [stats, areas] = await Promise.all([computeStats(user.orgId, period, { areaId, lang }), db.area.findMany({ where: { organizationId: user.orgId, active: true }, select: { id: true, name: true }, orderBy: { name: "asc" } })]);
   const serialized = JSON.parse(JSON.stringify(stats)) as SerializedStats;
   const canExport = user.role === "ADMIN" || user.role === "DIREKSI" || user.role === "MANAGER";
   const areaName = areaId ? areas.find((a) => a.id === areaId)?.name ?? null : null;
@@ -56,12 +55,12 @@ export default async function StatistikPage({ searchParams }: { searchParams: Pr
         eyebrow={user.role === "DIREKSI" ? tr("Dashboard Direksi", "Director dashboard") : tr("Dashboard program", "Program dashboard")}
         title={tr("Statistik PEDULI", "PEDULI statistics")}
         description={tr(
-          `Kondisi aktual program pelaporan bahaya ${COMPANY_NAME}. Periode ${label}${areaName ? `, area ${areaName}` : ", seluruh area"}.`,
-          `Current status of the hazard reporting program at ${COMPANY_NAME}. Period: ${label}${areaName ? `, area: ${areaName}` : ", all areas"}.`,
+          `Kondisi aktual program pelaporan bahaya ${user.org.name}. Periode ${label}${areaName ? `, area ${areaName}` : ", seluruh area"}.`,
+          `Current status of the hazard reporting program at ${user.org.name}. Period: ${label}${areaName ? `, area: ${areaName}` : ", all areas"}.`,
         )}
       />
       <PeriodPicker areas={areas} mode={mode} />
-      <StatsDashboard stats={serialized} periodLabel={label} areaName={areaName} canExport={canExport} preparedBy={user.name ?? ""} />
+      <StatsDashboard stats={serialized} periodLabel={label} areaName={areaName} canExport={canExport} preparedBy={user.name ?? ""} orgName={user.org.name} orgLogoUrl={user.org.logoUpdatedAt ? `/api/organisasi/${user.orgId}/logo?v=${user.org.logoUpdatedAt.getTime()}` : null} />
     </div>
   );
 }

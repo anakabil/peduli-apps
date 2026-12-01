@@ -1,16 +1,17 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
 import { db } from "@/lib/db";
+import { getCurrentUser } from "@/lib/session";
 
 export const runtime = "nodejs";
 const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 // Foto hadiah untuk pengguna yang sudah masuk. URL memuat ?v=<waktu unggah> sehingga aman di-cache lama.
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await auth().catch(() => null);
-  if (!session?.user?.id) return new NextResponse("Unauthorized", { status: 401 });
+  const user = await getCurrentUser();
+  if (!user) return new NextResponse("Unauthorized", { status: 401 });
   const { id } = await params;
-  const img = await db.rewardImage.findUnique({ where: { rewardId: id }, select: { mime: true, data: true } });
+  // Hanya foto hadiah milik organisasi aktif
+  const img = await db.rewardImage.findFirst({ where: { rewardId: id, reward: { organizationId: user.orgId } }, select: { mime: true, data: true } });
   if (!img) return new NextResponse("Not found", { status: 404 });
   return new NextResponse(new Uint8Array(img.data), {
     headers: {

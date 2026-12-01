@@ -2,11 +2,12 @@
 
 import type { SerializedStats } from "./dashboard";
 import { indicators, rejectStageLabel, rejectReasonStatLabel } from "./dashboard";
-import { CATEGORIES, labels, COMPANY_NAME, type Category, type Risk, type Status, type Control, type Role, type HazardType } from "@/lib/constants";
+import { CATEGORIES, labels, type Category, type Risk, type Status, type Control, type Role, type HazardType } from "@/lib/constants";
 import type { Lang, Tr } from "@/lib/i18n";
 
 /** Berkas ekspor mengikuti bahasa yang dipilih pengguna (lang dan tr dari dashboard) */
-export type ExportCtx = { stats: SerializedStats; periodLabel: string; areaName: string | null; preparedBy: string; images: Record<string, string | null>; lang: Lang; tr: Tr };
+/** orgName dan orgLogoUrl: organisasi aktif (logo PNG dari /api/organisasi/<id>/logo, atau null bila belum diunggah) */
+export type ExportCtx = { stats: SerializedStats; periodLabel: string; areaName: string | null; preparedBy: string; orgName: string; orgLogoUrl: string | null; images: Record<string, string | null>; lang: Lang; tr: Tr };
 
 const locale = (lang: Lang) => (lang === "en" ? "en-GB" : "id-ID");
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -30,6 +31,16 @@ async function loadImage(url: string): Promise<{ data: string; w: number; h: num
     img.src = data;
   });
   return { data, ...dims };
+}
+
+/** Logo organisasi; null bila belum ada atau gagal dimuat (kop tetap tampil tanpa logo) */
+async function loadOrgLogo(url: string | null) {
+  if (!url) return null;
+  try {
+    return await loadImage(url);
+  } catch {
+    return null;
+  }
 }
 
 function fileStamp(label: string, tr: Tr) {
@@ -63,13 +74,13 @@ const rejectRow = (r: SerializedStats["rejectedList"][number], lang: Lang) => {
 export async function exportPdf(ctx: ExportCtx) {
   const { jsPDF } = await import("jspdf");
   const autoTable = (await import("jspdf-autotable")).default;
-  const { stats, periodLabel, areaName, preparedBy, images, lang, tr } = ctx;
+  const { stats, periodLabel, areaName, preparedBy, orgName, orgLogoUrl, images, lang, tr } = ctx;
   const L = labels(lang);
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
   const M = 14;
-  const [peduli, gys] = await Promise.all([loadImage("/brand/peduli-logo-sm.png"), loadImage("/brand/gys-logo.png")]);
+  const [peduli, orgLogo] = await Promise.all([loadImage("/brand/peduli-logo-sm.png"), loadOrgLogo(orgLogoUrl)]);
   const scope = areaName ? `Area ${areaName}` : tr("Seluruh area", "All areas");
   const tagline = tr("Program PEDULI: Pelaporan Bahaya dan Upaya Pengendalian", "PEDULI Program: Hazard Reporting and Control Measures");
   let page = 0;
@@ -77,9 +88,10 @@ export async function exportPdf(ctx: ExportCtx) {
   const header = (title: string) => {
     page++;
     if (page > 1) doc.addPage();
-    doc.addImage(gys.data, "PNG", M, 10, 12, 12);
-    doc.setFont("helvetica", "bold").setFontSize(10).setTextColor(INK).text(COMPANY_NAME, M + 15, 15);
-    doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(MUTED).text(tagline, M + 15, 19.5);
+    const tx = orgLogo ? M + 15 : M;
+    if (orgLogo) doc.addImage(orgLogo.data, "PNG", M, 10, 12, 12);
+    doc.setFont("helvetica", "bold").setFontSize(10).setTextColor(INK).text(orgName, tx, 15);
+    doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(MUTED).text(tagline, tx, 19.5);
     const lw = 34;
     doc.addImage(peduli.data, "PNG", W - M - lw, 9, lw, lw * (peduli.h / peduli.w));
     doc.setDrawColor(BRAND).setLineWidth(0.6).line(M, 26, W - M, 26);
@@ -265,22 +277,23 @@ export async function exportPdf(ctx: ExportCtx) {
 // ---------------- PPTX ----------------
 export async function exportPptx(ctx: ExportCtx) {
   const PptxGenJS = (await import("pptxgenjs")).default;
-  const { stats, periodLabel, areaName, preparedBy, images, lang, tr } = ctx;
+  const { stats, periodLabel, areaName, preparedBy, orgName, orgLogoUrl, images, lang, tr } = ctx;
   const L = labels(lang);
   const pptx = new PptxGenJS();
   pptx.layout = "LAYOUT_16x9";
   pptx.title = tr(`Statistik PEDULI ${periodLabel}`, `PEDULI Statistics ${periodLabel}`);
-  pptx.company = COMPANY_NAME;
+  pptx.company = orgName;
   const scope = areaName ? `Area ${areaName}` : tr("Seluruh area", "All areas");
-  const [peduli, gys] = await Promise.all([loadImage("/brand/peduli-logo-sm.png"), loadImage("/brand/gys-logo.png")]);
+  const [peduli, orgLogo] = await Promise.all([loadImage("/brand/peduli-logo-sm.png"), loadOrgLogo(orgLogoUrl)]);
 
   const master = (title: string, sub?: string) => {
     const slide = pptx.addSlide();
     slide.background = { color: "F4F7F5" };
     slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 10, h: 0.08, fill: { color: "006042" } });
-    slide.addImage({ data: gys.data, x: 0.35, y: 0.22, w: 0.5, h: 0.5 });
-    slide.addText(COMPANY_NAME, { x: 0.95, y: 0.2, w: 5, h: 0.3, fontSize: 10, bold: true, color: "14211C", fontFace: "Calibri" });
-    slide.addText(tr("Program PEDULI: Pelaporan Bahaya dan Upaya Pengendalian", "PEDULI Program: Hazard Reporting and Control Measures"), { x: 0.95, y: 0.45, w: 5.5, h: 0.25, fontSize: 8, color: "67766E", fontFace: "Calibri" });
+    const tx = orgLogo ? 0.95 : 0.35;
+    if (orgLogo) slide.addImage({ data: orgLogo.data, x: 0.35, y: 0.22, w: 0.5, h: 0.5 });
+    slide.addText(orgName, { x: tx, y: 0.2, w: 5, h: 0.3, fontSize: 10, bold: true, color: "14211C", fontFace: "Calibri" });
+    slide.addText(tr("Program PEDULI: Pelaporan Bahaya dan Upaya Pengendalian", "PEDULI Program: Hazard Reporting and Control Measures"), { x: tx, y: 0.45, w: 5.5, h: 0.25, fontSize: 8, color: "67766E", fontFace: "Calibri" });
     slide.addImage({ data: peduli.data, x: 8.1, y: 0.18, w: 1.6, h: 1.6 * (peduli.h / peduli.w) });
     slide.addText(title, { x: 0.35, y: 0.85, w: 7.5, h: 0.45, fontSize: 20, bold: true, color: "006042", fontFace: "Calibri" });
     slide.addText(sub ?? `${tr("Periode", "Period")} ${periodLabel} | ${scope}`, { x: 0.35, y: 1.25, w: 9, h: 0.28, fontSize: 10, color: "67766E", fontFace: "Calibri" });
@@ -298,10 +311,12 @@ export async function exportPptx(ctx: ExportCtx) {
   cover.addImage({ data: peduli.data, x: 0.7, y: 0.66, w: 2.2, h: 2.2 * (peduli.h / peduli.w) });
   cover.addText(tr("STATISTIK PROGRAM PEDULI", "PEDULI PROGRAM STATISTICS"), { x: 0.6, y: 2.0, w: 8.5, h: 0.4, fontSize: 12, color: "BFE3D4", bold: true, charSpacing: 3, fontFace: "Calibri" });
   cover.addText(tr(`Kondisi aktual pelaporan bahaya\n${periodLabel}`, `Current status of hazard reporting\n${periodLabel}`), { x: 0.6, y: 2.4, w: 8.5, h: 1.3, fontSize: 30, bold: true, color: "FFFFFF", fontFace: "Calibri" });
-  cover.addText(`${COMPANY_NAME} | ${scope}`, { x: 0.6, y: 3.8, w: 8.5, h: 0.35, fontSize: 13, color: "E3F3EC", fontFace: "Calibri" });
-  // Logo GYS transparan, diberi kartu putih agar tulisan abu-abunya terbaca di latar hijau
-  cover.addShape(pptx.ShapeType.roundRect, { x: 0.55, y: 4.35, w: 0.7, h: 0.7, fill: { color: "FFFFFF" }, rectRadius: 0.08, line: { color: "FFFFFF" } });
-  cover.addImage({ data: gys.data, x: 0.6, y: 4.4, w: 0.6, h: 0.6 });
+  cover.addText(`${orgName} | ${scope}`, { x: 0.6, y: 3.8, w: 8.5, h: 0.35, fontSize: 13, color: "E3F3EC", fontFace: "Calibri" });
+  // Logo organisasi diberi kartu putih agar tetap terbaca di latar hijau
+  if (orgLogo) {
+    cover.addShape(pptx.ShapeType.roundRect, { x: 0.55, y: 4.35, w: 0.7, h: 0.7, fill: { color: "FFFFFF" }, rectRadius: 0.08, line: { color: "FFFFFF" } });
+    cover.addImage({ data: orgLogo.data, x: 0.6, y: 4.4, w: 0.6, h: 0.6 });
+  }
   cover.addText(`${tr("Disusun oleh", "Prepared by")} ${preparedBy}, ${new Date().toLocaleDateString(locale(lang), { day: "numeric", month: "long", year: "numeric" })}\nDeveloped by Nusa Safety`, { x: 1.3, y: 4.4, w: 7, h: 0.6, fontSize: 9, color: "BFE3D4", fontFace: "Calibri" });
 
   // Slide 2: ringkasan KPI

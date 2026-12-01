@@ -15,9 +15,9 @@ const TIER_LABEL: Record<string, string> = { AWAL: "Tingkat awal", MENENGAH: "Ti
 const TIER_LABEL_EN: Record<string, string> = { AWAL: "Entry tier", MENENGAH: "Intermediate tier", LANJUT: "Advanced tier" };
 
 export default async function RewardAdminPage() {
-  await requireUser(["ADMIN"]);
+  const user = await requireUser(["ADMIN"]);
   const { lang, tr } = await getTr();
-  const rewards = await db.reward.findMany({ orderBy: [{ active: "desc" }, { pointsCost: "asc" }], include: { _count: { select: { redemptions: true } } } });
+  const rewards = await db.reward.findMany({ where: { organizationId: user.orgId }, orderBy: [{ active: "desc" }, { pointsCost: "asc" }], include: { _count: { select: { redemptions: true } } } });
   return (
     <div>
       <PageHeader

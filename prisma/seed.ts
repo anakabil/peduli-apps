@@ -8,57 +8,72 @@ import { ensureDemoAccounts, ensureSampleRewards, SAMPLE_AREAS } from "../src/li
 const db = new PrismaClient();
 
 
+/** Organisasi contoh untuk pengembangan dan uji (bukan data pelanggan) */
+export const SEED_ORG = "org_contoh";
+/** Kata sandi akun contoh di lingkungan pengembangan; seed tidak pernah dijalankan di produksi */
+const DEV_PASSWORD = process.env.SEED_PASSWORD || "PeduliUji2026";
+
 async function main() {
-  // Pengaturan alur
+  if (process.env.NODE_ENV === "production" && process.env.SEED_ALLOW_PRODUCTION !== "true") throw new Error("Seed data contoh tidak dijalankan di produksi.");
+  const { hashPassword } = await import("../src/lib/password");
+  const passwordHash = await hashPassword(DEV_PASSWORD);
+
+  await db.organization.upsert({
+    where: { id: SEED_ORG },
+    create: { id: SEED_ORG, name: "PT Contoh Industri", legalName: "PT Contoh Industri (data uji)", sector: "Manufaktur" },
+    update: {},
+  });
+  // Pengaturan alur organisasi contoh
   await db.setting.upsert({
-    where: { key: "alur" },
-    create: { key: "alur", value: JSON.stringify(DEFAULT_SETTINGS) },
+    where: { key: `alur:${SEED_ORG}` },
+    create: { key: `alur:${SEED_ORG}`, value: JSON.stringify(DEFAULT_SETTINGS) },
     update: {},
   });
 
-  // Area kerja (koordinat contoh di kawasan industri Cilegon, Banten; sesuaikan di menu Admin)
+  // Area kerja, akun peran contoh, katalog reward
+  const { users: u, areaIds: areaMap } = await ensureDemoAccounts(db, SEED_ORG, { overwrite: true });
+  await db.user.updateMany({ where: { organizationId: SEED_ORG }, data: { passwordHash, passwordSetAt: new Date() } });
+  await ensureSampleRewards(db, SEED_ORG);
   const areas = SAMPLE_AREAS.map((a) => ({ ...a }));
-  const areaMap: Record<string, string> = {};
-  for (const a of areas) {
-    const row = await db.area.upsert({ where: { code: a.code }, create: a, update: { name: a.name } });
-    areaMap[a.code] = row.id;
-  }
 
-  // Katalog reward
-  await ensureSampleRewards(db);
+  // Pengelola sistem contoh di organisasi operator
+  await db.user.upsert({
+    where: { email: "pengelola@nusasafety.local" },
+    create: { organizationId: "org_operator", email: "pengelola@nusasafety.local", name: "Pengelola Sistem", role: "ADMIN", status: "ACTIVE", isSuperAdmin: true, passwordHash, passwordSetAt: new Date(), jabatan: "Pengelola sistem" },
+    update: { passwordHash, isSuperAdmin: true, status: "ACTIVE" },
+  });
 
-  // Akun demo dan laporan contoh hanya bila SEED_DEMO tidak "false"
-  const withDemo = process.env.SEED_DEMO !== "false";
-  if (!withDemo) {
-    console.log("Seed master selesai (pengaturan, area, katalog reward). Akun demo dilewati.");
+  // Laporan contoh hanya bila SEED_DEMO tidak "false"
+  if (process.env.SEED_DEMO === "false") {
+    console.log("Seed master selesai (organisasi, akun, area, katalog reward). Laporan contoh dilewati.");
     return;
   }
-  const { users: u } = await ensureDemoAccounts(db, { overwrite: true });
   const admin = u.admin, direksi = u.direksi, manager = u.manager, manager2 = u.manager2;
   const supt = u.superintendent, supt2 = u.superintendent2, pengawas = u.pengawas, pengawas2 = u.pengawas2, pengawas3 = u.pengawas3;
 
   // Laporan contoh (hanya bila belum ada)
-  if ((await db.report.count()) > 0) {
+  if ((await db.report.count({ where: { organizationId: SEED_ORG } })) > 0) {
     console.log("Laporan contoh sudah ada, dilewati.");
     return;
   }
   await seedReports({ admin, direksi, manager, manager2, supt, supt2, pengawas, pengawas2, pengawas3, areaMap, areas });
   await seedConsultations({ admin, direksi, manager, pengawas, pengawas2, supt });
+  console.log(`Seed selesai. Masuk dengan admin@demo.peduli.local atau pengelola@nusasafety.local, kata sandi ${DEV_PASSWORD}.`);
 }
 
 /** Contoh konsultasi K3 di setiap tahap: disaring, diteruskan, dijawab dan ditampilkan, tidak diteruskan */
 async function seedConsultations(c: { admin: U; direksi: U; manager: U; pengawas: U; pengawas2: U; supt: U }) {
-  if ((await db.consultation.count()) > 0) return;
+  if ((await db.consultation.count({ where: { organizationId: SEED_ORG } })) > 0) return;
   const now = Date.now();
   const D = 86400000;
   const at = (d: number) => new Date(now - d * D);
   await db.consultation.createMany({
     data: [
-      { askerId: c.pengawas.id, topic: "PERALATAN", question: "Apakah sarung tangan anti potong akan disediakan untuk seluruh pekerja slitting line, termasuk pekerja kontrak?", createdAt: at(1) },
-      { askerId: c.pengawas2.id, topic: "LINGKUNGAN", anonymous: true, question: "Suhu di gudang coil siang hari terasa sangat panas. Apakah ada rencana penambahan ventilasi atau jadwal istirahat tambahan?", status: "DITERUSKAN", screenerId: c.admin.id, screenedAt: at(2), screenNote: "Hasil pengukuran ISBB bulan lalu 30,8 derajat Celsius pada pukul 13.00.", assigneeId: c.manager.id, createdAt: at(3) },
-      { askerId: c.supt.id, topic: "KEBIJAKAN", question: "Bagaimana komitmen manajemen terhadap pekerja yang menghentikan pekerjaan karena kondisi tidak aman (stop work authority)?", status: "DIJAWAB", screenerId: c.admin.id, screenedAt: at(9), assigneeId: c.direksi.id, answer: "Setiap pekerja berhak dan wajib menghentikan pekerjaan bila menemukan kondisi yang membahayakan. Tidak ada sanksi bagi pekerja yang menggunakan hak tersebut dengan itikad baik. Laporkan melalui PEDULI agar perbaikannya tercatat dan dapat dipantau bersama.", answeredAt: at(7), published: true, createdAt: at(10) },
-      { askerId: c.pengawas.id, topic: "PELATIHAN", question: "Kapan jadwal pelatihan operator crane berikutnya? Beberapa rigger di shift A belum bersertifikat.", status: "DIJAWAB", screenerId: c.admin.id, screenedAt: at(14), assigneeId: c.manager.id, answer: "Pelatihan dan sertifikasi rigger dijadwalkan bulan depan bersama lembaga yang ditunjuk Kemnaker. Superintendent shift A diminta mengirim daftar nama paling lambat Jumat ini.", answeredAt: at(12), published: true, createdAt: at(15) },
-      { askerId: c.pengawas2.id, topic: "LAINNYA", question: "Lampu di area parkir motor mati sejak dua hari lalu.", status: "DITOLAK", screenerId: c.admin.id, screenedAt: at(4), rejectReason: "LAPORAN_BAHAYA", rejectNote: "Mohon dilaporkan melalui menu Lapor bahaya agar perbaikannya ditugaskan.", createdAt: at(5) },
+      { organizationId: SEED_ORG, askerId: c.pengawas.id, topic: "PERALATAN", question: "Apakah sarung tangan anti potong akan disediakan untuk seluruh pekerja slitting line, termasuk pekerja kontrak?", createdAt: at(1) },
+      { organizationId: SEED_ORG, askerId: c.pengawas2.id, topic: "LINGKUNGAN", anonymous: true, question: "Suhu di gudang coil siang hari terasa sangat panas. Apakah ada rencana penambahan ventilasi atau jadwal istirahat tambahan?", status: "DITERUSKAN", screenerId: c.admin.id, screenedAt: at(2), screenNote: "Hasil pengukuran ISBB bulan lalu 30,8 derajat Celsius pada pukul 13.00.", assigneeId: c.manager.id, createdAt: at(3) },
+      { organizationId: SEED_ORG, askerId: c.supt.id, topic: "KEBIJAKAN", question: "Bagaimana komitmen manajemen terhadap pekerja yang menghentikan pekerjaan karena kondisi tidak aman (stop work authority)?", status: "DIJAWAB", screenerId: c.admin.id, screenedAt: at(9), assigneeId: c.direksi.id, answer: "Setiap pekerja berhak dan wajib menghentikan pekerjaan bila menemukan kondisi yang membahayakan. Tidak ada sanksi bagi pekerja yang menggunakan hak tersebut dengan itikad baik. Laporkan melalui PEDULI agar perbaikannya tercatat dan dapat dipantau bersama.", answeredAt: at(7), published: true, createdAt: at(10) },
+      { organizationId: SEED_ORG, askerId: c.pengawas.id, topic: "PELATIHAN", question: "Kapan jadwal pelatihan operator crane berikutnya? Beberapa rigger di shift A belum bersertifikat.", status: "DIJAWAB", screenerId: c.admin.id, screenedAt: at(14), assigneeId: c.manager.id, answer: "Pelatihan dan sertifikasi rigger dijadwalkan bulan depan bersama lembaga yang ditunjuk Kemnaker. Superintendent shift A diminta mengirim daftar nama paling lambat Jumat ini.", answeredAt: at(12), published: true, createdAt: at(15) },
+      { organizationId: SEED_ORG, askerId: c.pengawas2.id, topic: "LAINNYA", question: "Lampu di area parkir motor mati sejak dua hari lalu.", status: "DITOLAK", screenerId: c.admin.id, screenedAt: at(4), rejectReason: "LAPORAN_BAHAYA", rejectNote: "Mohon dilaporkan melalui menu Lapor bahaya agar perbaikannya ditugaskan.", createdAt: at(5) },
     ],
   });
 }
@@ -223,6 +238,7 @@ async function seedReports(ctx: {
 
     const report = await db.report.create({
       data: {
+        organizationId: SEED_ORG,
         number,
         reporterId: reporter.id,
         path,
@@ -252,13 +268,13 @@ async function seedReports(ctx: {
       },
     });
     if (ledger.length) {
-      await db.pointLedger.createMany({ data: ledger.map((l) => ({ ...l, userId: reporter.id, reportId: report.id, note: number })) });
+      await db.pointLedger.createMany({ data: ledger.map((l) => ({ ...l, organizationId: SEED_ORG, userId: reporter.id, reportId: report.id, note: number })) });
     }
   }
 
   // Sinkronkan pencacah nomor laporan dengan data contoh
-  for (const [ym, value] of counters) await db.counter.upsert({ where: { key: `report:${ym}` }, create: { key: `report:${ym}`, value }, update: { value } });
-  await db.auditLog.create({ data: { actorId: ctx.admin.id, action: "SEED", detail: JSON.stringify({ users: 9, reports: 48 }) } });
+  for (const [ym, value] of counters) await db.counter.upsert({ where: { key: `report:${SEED_ORG}:${ym}` }, create: { key: `report:${SEED_ORG}:${ym}`, value }, update: { value } });
+  await db.auditLog.create({ data: { organizationId: SEED_ORG, actorId: ctx.admin.id, action: "SEED", detail: JSON.stringify({ users: 9, reports: 48 }) } });
   console.log("Seed selesai.");
 }
 

@@ -24,18 +24,18 @@ export default async function PoinPage() {
   const { lang, tr } = await getTr();
   const L = labels(lang);
   const STEPS = [tr("Kumpulkan poin", "Earn points"), tr("Pilih hadiah", "Choose a reward"), tr("Ajukan penukaran", "Submit a redemption"), tr("Tim pengelola memproses", "The program team processes it")];
-  const settings = await getSettings();
+  const settings = await getSettings(user.orgId);
   const [balance, earned, ledger, rewards, redemptions, leaderboard] = await Promise.all([
     pointBalance(user.id),
     pointEarned(user.id),
     db.pointLedger.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 30, include: { report: { select: { id: true, number: true } } } }),
-    db.reward.findMany({ where: { active: true }, orderBy: { pointsCost: "asc" } }),
+    db.reward.findMany({ where: { organizationId: user.orgId, active: true }, orderBy: { pointsCost: "asc" } }),
     db.redemption.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 10, include: { reward: { select: { name: true } } } }),
-    db.pointLedger.groupBy({ by: ["userId"], where: { ...EARN_LEDGER_FILTER, createdAt: { gte: jktDate(jktParts().y, 0, 1) } }, _sum: { points: true }, orderBy: { _sum: { points: "desc" } }, take: 5 }),
+    db.pointLedger.groupBy({ by: ["userId"], where: { organizationId: user.orgId, ...EARN_LEDGER_FILTER, createdAt: { gte: jktDate(jktParts().y, 0, 1) } }, _sum: { points: true }, orderBy: { _sum: { points: "desc" } }, take: 5 }),
   ]);
   const level = levelFor(earned, settings.levels, lang);
   const progress = level.next ? Math.min(100, Math.round((earned / level.next) * 100)) : 100;
-  const leaders = await db.user.findMany({ where: { id: { in: leaderboard.map((l) => l.userId) } }, select: { id: true, name: true, jabatan: true } });
+  const leaders = await db.user.findMany({ where: { organizationId: user.orgId, id: { in: leaderboard.map((l) => l.userId) } }, select: { id: true, name: true, jabatan: true } });
   const eligible = settings.eligibleRoles.includes(user.role as (typeof settings.eligibleRoles)[number]);
   const board = leaderboard.filter((l) => (l._sum.points ?? 0) > 0);
 

@@ -3,11 +3,11 @@ import { requireUser } from "@/lib/session";
 import { db } from "@/lib/db";
 import { reportScope } from "@/lib/workflow";
 import { fmtDateTime, fmtDate } from "@/lib/format";
-import { labels, COMPANY_NAME, type Category, type Status, type Control, type Role, type HazardType, type RejectReason } from "@/lib/constants";
+import { labels, type Category, type Status, type Control, type Role, type HazardType, type RejectReason } from "@/lib/constants";
 import { getTr } from "@/lib/i18n-server";
 import { PrintButton } from "@/components/print-button";
 import { RiskBadge } from "@/components/report/badges";
-import { GysLogo, PeduliLogo } from "@/components/brand";
+import { OrgLogo, PeduliLogo } from "@/components/brand";
 
 export async function generateMetadata() {
   const { tr } = await getTr();
@@ -38,9 +38,9 @@ export default async function PrintReport({ params }: { params: Promise<{ id: st
       </div>
       <div className="flex items-center justify-between border-b-2 border-brand-700 pb-3">
         <div className="flex items-center gap-3">
-          <GysLogo size={44} />
+          <OrgLogo org={user.org} size={44} />
           <div>
-            <div className="text-sm font-bold">{COMPANY_NAME}</div>
+            <div className="text-sm font-bold">{user.org.name}</div>
             <div className="text-xs text-ink-500">{tr("Formulir Laporan Bahaya dan Upaya Pengendalian", "Hazard Reporting and Control Measures Form")}</div>
           </div>
         </div>

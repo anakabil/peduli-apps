@@ -39,15 +39,15 @@ export default async function BerandaPage() {
   const roleLabel = L.ROLE_LABEL[role];
   const now = new Date();
   const period = currentMonthPeriod(now);
-  const settings = await getSettings();
+  const settings = await getSettings(user.orgId);
 
   const showStats = role === "DIREKSI" || role === "MANAGER" || role === "ADMIN";
   const showPoints = settings.eligibleRoles.includes(role);
   const queueWhere =
     role === "SUPERINTENDENT"
-      ? { where: verifiableWhere(user), due: "dueVerifyAt" as const }
+      ? { where: { AND: [{ organizationId: user.orgId }, verifiableWhere(user)] }, due: "dueVerifyAt" as const }
       : role === "MANAGER"
-        ? { where: { status: "MENUNGGU_KEPUTUSAN", ...(settings.managerPeerReview ? { reporterId: { not: user.id } } : {}) }, due: "dueDecideAt" as const }
+        ? { where: { organizationId: user.orgId, status: "MENUNGGU_KEPUTUSAN", ...(settings.managerPeerReview ? { reporterId: { not: user.id } } : {}) }, due: "dueDecideAt" as const }
         : null;
 
   // Seluruh kueri beranda dijalankan bersamaan agar waktu muat tidak menumpuk
@@ -58,15 +58,15 @@ export default async function BerandaPage() {
       take: 5,
       include: { area: { select: { name: true } }, reporter: { select: { name: true, role: true } }, photos: { select: { id: true }, take: 1 } },
     }),
-    db.report.count({ where: { reporterId: user.id, status: { in: ["MENUNGGU_VERIFIKASI", "PERLU_REVISI", "MENUNGGU_KEPUTUSAN", "DALAM_PERBAIKAN", "MENUNGGU_PENUTUPAN"] } } }),
+    db.report.count({ where: { organizationId: user.orgId, reporterId: user.id, status: { in: ["MENUNGGU_VERIFIKASI", "PERLU_REVISI", "MENUNGGU_KEPUTUSAN", "DALAM_PERBAIKAN", "MENUNGGU_PENUTUPAN"] } } }),
     db.notification.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 4 }),
     queueWhere ? Promise.all([db.report.count({ where: queueWhere.where }), db.report.count({ where: { ...queueWhere.where, [queueWhere.due]: { lt: now } } })]) : null,
-    db.report.count({ where: { picId: user.id, status: "DALAM_PERBAIKAN" } }),
-    showStats ? computeStats(period, { lang }) : null,
+    db.report.count({ where: { organizationId: user.orgId, picId: user.id, status: "DALAM_PERBAIKAN" } }),
+    showStats ? computeStats(user.orgId, period, { lang }) : null,
     showPoints ? Promise.all([pointBalance(user.id), pointEarned(user.id)]) : ([0, 0] as const),
-    db.report.count({ where: { reporterId: user.id, createdAt: { gte: period.from } } }),
-    db.report.count({ where: { reporterId: user.id, pointsAwarded: { gt: 0 } } }),
-    role === "ADMIN" ? Promise.all([db.user.count({ where: { status: "PENDING" } }), db.redemption.count({ where: { status: "DIAJUKAN" } })]) : null,
+    db.report.count({ where: { organizationId: user.orgId, reporterId: user.id, createdAt: { gte: period.from } } }),
+    db.report.count({ where: { organizationId: user.orgId, reporterId: user.id, pointsAwarded: { gt: 0 } } }),
+    role === "ADMIN" ? Promise.all([db.user.count({ where: { organizationId: user.orgId, status: "PENDING" } }), db.redemption.count({ where: { organizationId: user.orgId, status: "DIAJUKAN" } })]) : null,
   ]);
   const [balance, earned] = points;
   const level = levelFor(earned, settings.levels, lang);

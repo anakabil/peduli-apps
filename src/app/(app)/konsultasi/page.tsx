@@ -20,7 +20,8 @@ const include = {
 } as const;
 
 type Item = Awaited<ReturnType<typeof loadItems>>[number];
-const loadItems = (where: object, take = 50) => db.consultation.findMany({ where, include, orderBy: { createdAt: "desc" }, take });
+/** Konsultasi organisasi aktif saja */
+const loadItems = (orgId: string, where: object, take = 50) => db.consultation.findMany({ where: { ...where, organizationId: orgId }, include, orderBy: { createdAt: "desc" }, take });
 
 export default async function KonsultasiPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const user = await requireUser();
@@ -31,8 +32,8 @@ export default async function KonsultasiPage({ searchParams }: { searchParams: P
   const sp = await searchParams;
 
   const [screenCount, answerCount] = await Promise.all([
-    isHse ? db.consultation.count({ where: { status: "DIAJUKAN" } }) : 0,
-    isPengurus ? db.consultation.count({ where: { status: "DITERUSKAN", assigneeId: user.id } }) : 0,
+    isHse ? db.consultation.count({ where: { organizationId: user.orgId, status: "DIAJUKAN" } }) : 0,
+    isPengurus ? db.consultation.count({ where: { organizationId: user.orgId, status: "DITERUSKAN", assigneeId: user.id } }) : 0,
   ]);
   const tabs = [
     { key: "", label: tr("Tanya", "Ask"), count: null as number | null },
@@ -57,17 +58,17 @@ export default async function KonsultasiPage({ searchParams }: { searchParams: P
           </Link>
         ))}
       </nav>
-      {tab.key === "" && <AskTab userId={user.id} lang={lang} />}
-      {tab.key === "saring" && isHse && <ScreenTab lang={lang} />}
-      {tab.key === "jawab" && isPengurus && <AnswerTab userId={user.id} lang={lang} />}
-      {tab.key === "terbuka" && <PublicTab lang={lang} />}
+      {tab.key === "" && <AskTab orgId={user.orgId} userId={user.id} lang={lang} />}
+      {tab.key === "saring" && isHse && <ScreenTab orgId={user.orgId} lang={lang} />}
+      {tab.key === "jawab" && isPengurus && <AnswerTab orgId={user.orgId} userId={user.id} lang={lang} />}
+      {tab.key === "terbuka" && <PublicTab orgId={user.orgId} lang={lang} />}
     </div>
   );
 }
 
-async function AskTab({ userId, lang }: { userId: string; lang: Lang }) {
+async function AskTab({ orgId, userId, lang }: { orgId: string; userId: string; lang: Lang }) {
   const tr = makeTr(lang);
-  const mine = await loadItems({ askerId: userId });
+  const mine = await loadItems(orgId, { askerId: userId });
   return (
     <div className="space-y-4">
       <AskForm />
@@ -81,13 +82,13 @@ async function AskTab({ userId, lang }: { userId: string; lang: Lang }) {
   );
 }
 
-async function ScreenTab({ lang }: { lang: Lang }) {
+async function ScreenTab({ orgId, lang }: { orgId: string; lang: Lang }) {
   const tr = makeTr(lang);
   const [waiting, forwarded, answered, pengurus] = await Promise.all([
-    loadItems({ status: "DIAJUKAN" }),
-    loadItems({ status: "DITERUSKAN" }),
-    loadItems({ status: "DIJAWAB" }, 30),
-    db.user.findMany({ where: { status: "ACTIVE", role: { in: CONSULT_ANSWER_ROLES } }, select: { id: true, name: true, jabatan: true, role: true }, orderBy: [{ role: "asc" }, { name: "asc" }] }),
+    loadItems(orgId, { status: "DIAJUKAN" }),
+    loadItems(orgId, { status: "DITERUSKAN" }),
+    loadItems(orgId, { status: "DIJAWAB" }, 30),
+    db.user.findMany({ where: { organizationId: orgId, status: "ACTIVE", role: { in: CONSULT_ANSWER_ROLES } }, select: { id: true, name: true, jabatan: true, role: true }, orderBy: [{ role: "asc" }, { name: "asc" }] }),
   ]);
   const opts = pengurus.map((p) => ({ id: p.id, name: p.name ?? "-", jabatan: p.jabatan }));
   return (
@@ -113,9 +114,9 @@ async function ScreenTab({ lang }: { lang: Lang }) {
   );
 }
 
-async function AnswerTab({ userId, lang }: { userId: string; lang: Lang }) {
+async function AnswerTab({ orgId, userId, lang }: { orgId: string; userId: string; lang: Lang }) {
   const tr = makeTr(lang);
-  const [waiting, answered] = await Promise.all([loadItems({ status: "DITERUSKAN", assigneeId: userId }), loadItems({ status: "DIJAWAB", assigneeId: userId }, 20)]);
+  const [waiting, answered] = await Promise.all([loadItems(orgId, { status: "DITERUSKAN", assigneeId: userId }), loadItems(orgId, { status: "DIJAWAB", assigneeId: userId }, 20)]);
   return (
     <div className="space-y-6">
       <Section title={tr("Perlu dijawab", "To answer")} count={waiting.length} empty={tr("Tidak ada pertanyaan yang menunggu jawaban Anda.", "No questions awaiting your answer.")}>
@@ -132,9 +133,9 @@ async function AnswerTab({ userId, lang }: { userId: string; lang: Lang }) {
   );
 }
 
-async function PublicTab({ lang }: { lang: Lang }) {
+async function PublicTab({ orgId, lang }: { orgId: string; lang: Lang }) {
   const tr = makeTr(lang);
-  const items = await loadItems({ status: "DIJAWAB", published: true }, 100);
+  const items = await loadItems(orgId, { status: "DIJAWAB", published: true }, 100);
   return items.length === 0 ? (
     <EmptyState image={ILLUSTRATION.kosongLaporan} title={tr("Belum ada tanya jawab", "No Q&A yet")} description={tr("Tanya jawab pilihan tim HSE akan tampil di sini tanpa nama penanya.", "Q&A selected by the HSE team will appear here without the asker's name.")} />
   ) : (

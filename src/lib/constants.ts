@@ -270,8 +270,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 export const APP_NAME = "PEDULI Apps";
 export const APP_TAGLINE = "Pelaporan Bahaya dan Upaya Pengendalian";
-export const COMPANY_NAME = "PT. Garuda Yamato Steel";
-export const COMPANY_SHORT = "GYS";
+/** Penyedia layanan PEDULI (SaaS); nama organisasi pengguna diambil dari basis data */
+export const PROVIDER_NAME = "PT Nusa Rendra Jayatama (Nusa Safety)";
 export const DEVELOPER_CREDIT = "Developed by Nusa Safety";
 export const APP_VERSION = "1.1.0";
 /** Profil pengembang pada halaman Tentang, bersumber dari nusasafety.co.id */

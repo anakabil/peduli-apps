@@ -11,11 +11,11 @@ export async function generateMetadata() {
 }
 
 export default async function AreaPage() {
-  await requireUser(["ADMIN", "MANAGER"]);
+  const user = await requireUser(["ADMIN", "MANAGER"]);
   const { tr } = await getTr();
   const [areas, managers] = await Promise.all([
-    db.area.findMany({ orderBy: { name: "asc" }, include: { manager: { select: { name: true } }, _count: { select: { reports: true, users: true } } } }),
-    db.user.findMany({ where: { role: "MANAGER", status: "ACTIVE" }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    db.area.findMany({ where: { organizationId: user.orgId }, orderBy: { name: "asc" }, include: { manager: { select: { name: true } }, _count: { select: { reports: true, users: true } } } }),
+    db.user.findMany({ where: { organizationId: user.orgId, role: "MANAGER", status: "ACTIVE" }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
   ]);
   // Lingkaran area lain ditampilkan samar pada peta agar radius tidak saling tumpang tindih
   const others = areas.filter((a) => a.lat != null && a.lng != null).map((a) => ({ id: a.id, name: a.name, lat: a.lat!, lng: a.lng!, radiusM: a.radiusM }));

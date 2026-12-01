@@ -16,10 +16,10 @@ export async function generateMetadata() {
 const tone = (s: string) => (s === "SELESAI" ? "success" : s === "DITOLAK" ? "danger" : s === "DIPROSES" ? "info" : "warn");
 
 export default async function PenukaranPage() {
-  await requireUser(["ADMIN"]);
+  const user = await requireUser(["ADMIN"]);
   const { lang, tr } = await getTr();
   const L = labels(lang);
-  const items = await db.redemption.findMany({ orderBy: [{ status: "asc" }, { createdAt: "desc" }], take: 200, include: { user: { select: { name: true, email: true, jabatan: true } }, reward: true, processedBy: { select: { name: true } } } });
+  const items = await db.redemption.findMany({ where: { organizationId: user.orgId }, orderBy: [{ status: "asc" }, { createdAt: "desc" }], take: 200, include: { user: { select: { name: true, email: true, jabatan: true } }, reward: true, processedBy: { select: { name: true } } } });
   const open = items.filter((i) => i.status === "DIAJUKAN" || i.status === "DIPROSES");
   const done = items.filter((i) => i.status === "SELESAI" || i.status === "DITOLAK");
   type Item = (typeof items)[number];

@@ -50,7 +50,7 @@ export default async function LaporanPage({ searchParams }: { searchParams: Prom
       include: { area: { select: { name: true } }, reporter: { select: { name: true, role: true } }, photos: { select: { id: true }, take: 1, where: { kind: "LAPORAN" } } },
     }),
     db.report.count({ where }),
-    db.area.findMany({ where: { active: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    db.area.findMany({ where: { organizationId: user.orgId, active: true }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     db.report.groupBy({ by: ["status"], where: reportScope(user), _count: { _all: true } }),
   ]);
   const tabCount = (t: (typeof TABS)[number]) => byStatus.filter((b) => !t.statuses || (t.statuses as readonly string[]).includes(b.status)).reduce((n, b) => n + b._count._all, 0);
